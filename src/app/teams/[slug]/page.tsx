@@ -2,7 +2,16 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
-import { playerName, record } from '@/lib/names';
+import { height, playerName, record } from '@/lib/names';
+import type { PlayerSeasonStat } from '@prisma/client';
+
+type Col = [string, (s: PlayerSeasonStat) => string | number];
+const STAT_TABLES: { title: string; has: (s: PlayerSeasonStat) => boolean; sort: (s: PlayerSeasonStat) => number; cols: Col[] }[] = [
+  { title: 'Passing', has: (s) => s.passAtt > 0, sort: (s) => s.passYds, cols: [['GP', (s) => s.games], ['C/Att', (s) => `${s.passComp}/${s.passAtt}`], ['Yds', (s) => s.passYds], ['TD', (s) => s.passTd], ['Int', (s) => s.passInt]] },
+  { title: 'Rushing', has: (s) => s.rushAtt > 0, sort: (s) => s.rushYds, cols: [['GP', (s) => s.games], ['Car', (s) => s.rushAtt], ['Yds', (s) => s.rushYds], ['Avg', (s) => (s.rushYds / s.rushAtt).toFixed(1)], ['TD', (s) => s.rushTd]] },
+  { title: 'Receiving', has: (s) => s.rec > 0, sort: (s) => s.recYds, cols: [['GP', (s) => s.games], ['Rec', (s) => s.rec], ['Yds', (s) => s.recYds], ['TD', (s) => s.recTd]] },
+  { title: 'Defense', has: (s) => s.tackles > 0 || s.sacks > 0 || s.ints > 0, sort: (s) => s.tackles, cols: [['GP', (s) => s.games], ['Tackles', (s) => s.tackles], ['Sacks', (s) => s.sacks], ['Int', (s) => s.ints]] },
+];
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const s = await prisma.school.findUnique({ where: { slug: (await params).slug } });
@@ -27,6 +36,8 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
   const pf = finals.reduce((a, g) => a + (g.homeId === school.id ? g.homeScore! : g.awayScore!), 0);
   const pa = finals.reduce((a, g) => a + (g.homeId === school.id ? g.awayScore! : g.homeScore!), 0);
   const withStats = school.players.filter((p) => p.stats.length);
+  const num = (j: string | null) => { const n = parseInt(j ?? ''); return Number.isNaN(n) ? 999 : n; };
+  const roster = [...school.players].sort((a, b) => num(a.jersey) - num(b.jersey));
   const ranked = school.players.filter((p) => p.ratings.length).sort((a, b) => b.ratings[0].rating - a.ratings[0].rating);
   return (
     <>
@@ -51,12 +62,28 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         </div>
         <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
           {s && (s.topPasser || s.topRusher) && !withStats.length && <div className="card"><h2>Stat leaders</h2><p>Passing: {s.topPasser ? s.topPasser.split('|')[2] + ' TD' : '—'} · Rushing: {s.topRusher ? s.topRusher.split('|')[2] + ' yds/g' : '—'}</p></div>}
-          {!!withStats.length && <div className="card scroll"><h2>Player stats</h2><table><thead><tr><th>Player</th><th className="r">Pass yds</th><th className="r">Rush yds</th><th className="r">Rec yds</th><th className="r">TD</th></tr></thead><tbody>
-            {withStats.map((p) => { const st = p.stats[0]; return <tr key={p.id}><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.position}{p.jersey ? ` · #${p.jersey}` : ''}</div></td><td className="r">{st.passYds || '—'}</td><td className="r">{st.rushYds || '—'}</td><td className="r">{st.recYds || '—'}</td><td className="r">{st.passTd + st.rushTd + st.recTd}</td></tr>; })}
-          </tbody></table></div>}
           {!!ranked.length && <div className="card"><h2>Recruits</h2><table><tbody>{ranked.map((p) => <tr key={p.id}><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.position} · {p.classYear}</div></td><td className="r">{p.ratings[0].rating.toFixed(2)}</td><td className="r">{p.commitment ?? <span className="sub">Uncommitted</span>}</td></tr>)}</tbody></table></div>}
         </div>
       </div></section>
+      {!!withStats.length && <section className="band"><div className="wrap">
+        <h2>{SEASON} player stats</h2>
+        <div className="grid2">
+          {STAT_TABLES.map((tb) => {
+            const rows = withStats.filter((p) => tb.has(p.stats[0])).sort((a, b) => tb.sort(b.stats[0]) - tb.sort(a.stats[0]));
+            if (!rows.length) return null;
+            return (<div className="card scroll" key={tb.title}><h3>{tb.title}</h3><table>
+              <thead><tr><th>Player</th>{tb.cols.map(([h]) => <th key={h} className="r">{h}</th>)}</tr></thead>
+              <tbody>{rows.map((p) => <tr key={p.id}><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.jersey ? `#${p.jersey} · ` : ''}{p.position}</div></td>{tb.cols.map(([h, f]) => <td key={h} className="r">{f(p.stats[0])}</td>)}</tr>)}</tbody>
+            </table></div>);
+          })}
+        </div>
+      </div></section>}
+      {!!school.players.length && <section className="band"><div className="wrap">
+        <div className="card scroll"><h2>Roster ({school.players.length})</h2><table>
+          <thead><tr><th className="r">#</th><th>Player</th><th>Pos</th><th>Class</th><th>Ht</th><th className="r">Wt</th></tr></thead>
+          <tbody>{roster.map((p) => <tr key={p.id}><td className="r num">{p.jersey ?? ''}</td><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link></td><td>{p.position ?? ''}</td><td>{p.classYear ?? ''}</td><td>{height(p.heightIn)}</td><td className="r">{p.weightLb ?? ''}</td></tr>)}</tbody>
+        </table></div>
+      </div></section>}
     </>
   );
 }
