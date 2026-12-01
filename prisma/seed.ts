@@ -146,7 +146,7 @@ async function seedGames(idBySlug: Map<string, string>) {
   const rows: Row[] = [];
   // Opponents we don't have yet (out-of-state, unranked) become minimal school rows.
   const missing = new Map<string, any>();
-  for (const g of season) for (const t of [g.h, g.a]) if (!idBySlug.has(t.s) && !missing.has(t.s)) missing.set(t.s, t);
+  for (const g of season) for (const t of [g.h, g.a]) if (t?.s && t?.n && !idBySlug.has(t.s) && !missing.has(t.s)) missing.set(t.s, t);
   if (missing.size) {
     await prisma.school.createMany({ data: [...missing.values()].map((t) => ({ slug: t.s, name: t.n, city: t.c || '', state: t.st || 'FL', association: 'INDEPENDENT' as Association })), skipDuplicates: true });
     for (const r of await prisma.school.findMany({ where: { slug: { in: [...missing.keys()] } }, select: { id: true, slug: true } })) idBySlug.set(r.slug, r.id);
@@ -155,8 +155,8 @@ async function seedGames(idBySlug: Map<string, string>) {
   const curated = new Map<string, any>(); const usedCurated = new Set<any>();
   for (const g of games as any[]) { const k = [etDay(new Date(g.date)), [g.home, g.away].sort().join('|')].join('|'); curated.set(k, g); }
   for (const g of season) {
-    const homeId = idBySlug.get(g.h.s), awayId = idBySlug.get(g.a.s);
-    if (!homeId || !awayId) continue;
+    const homeId = idBySlug.get(g.h?.s), awayId = idBySlug.get(g.a?.s);
+    if (!homeId || !awayId || !/^\d{4}-\d\d-\d\dT/.test(String(g.d))) continue;
     const date = etDate(g.d);
     const cur = curated.get([etDay(date), [g.h.s, g.a.s].sort().join('|')].join('|'));
     if (cur) usedCurated.add(cur);
