@@ -7,6 +7,7 @@ import players from '../data/players.json';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { finalAlert, notifyFollowers, scheduledAlert } from '../src/lib/notify';
 
 const prisma = new PrismaClient();
 
@@ -39,20 +40,7 @@ async function main() {
   }
   console.log(`schools: ${idBySlug.size}`);
 
-  // Keep stream links an admin pasted in, across re-seeds.
-  const kept = new Map((await prisma.game.findMany({ where: { source: 'seed', streamUrl: { not: null } }, select: { homeId: true, awayId: true, round: true, streamUrl: true } }))
-    .map((x) => [`${x.homeId}|${x.awayId}|${x.round}`, x.streamUrl]));
-  await prisma.game.deleteMany({ where: { source: 'seed' } });
-  for (const g of games) {
-    await prisma.game.create({
-      data: {
-        season: g.season, date: new Date(g.date), homeId: idBySlug.get(g.home)!, awayId: idBySlug.get(g.away)!,
-        homeScore: g.homeScore, awayScore: g.awayScore, status: g.status as GameStatus, round: g.round,
-        overtime: g.overtime, venue: g.venue, streamUrl: (g as any).streamUrl ?? kept.get(`${idBySlug.get(g.home)}|${idBySlug.get(g.away)}|${g.round}`) ?? null, source: 'seed',
-      },
-    });
-  }
-  console.log(`games: ${games.length}`);
+  await seedGames(idBySlug);
 
   let n = 0;
   for (const p of players as SeedPlayer[]) {
@@ -84,6 +72,7 @@ async function main() {
   }
   console.log(`players: ${n}`);
   await seedRosters(idBySlug);
+  await seedBoxScores(idBySlug);
 }
 
 /* Full team rosters and season stats (data/rosters/*.json).
@@ -130,6 +119,104 @@ async function seedRosters(idBySlug: Map<string, string>) {
   await prisma.playerSeasonStat.deleteMany({ where: { season: SEASON, playerId: { startsWith: 'r_' } } });
   for (let i = 0; i < uniqStats.length; i += 1000) await prisma.playerSeasonStat.createMany({ data: uniqStats.slice(i, i + 1000), skipDuplicates: true });
   console.log(`rosters: ${teams} teams, ${uniqPlayers.length} players, ${uniqStats.length} stat lines, ${unmatched} unmatched teams`);
+}
+
+function readParts(dir: string): any[] {
+  const d = join(__dirname, '../data', dir);
+  if (!existsSync(d)) return [];
+  return readdirSync(d).filter((x) => x.endsWith('.json')).sort().flatMap((f) => JSON.parse(readFileSync(join(d, f), 'utf8')));
+}
+const sha = (s: string) => createHash('sha1').update(s).digest('hex');
+/** "2026-08-21T19:00" Eastern wall-clock → Date (EDT before Nov 1, EST after; good enough for a football season). */
+function etDate(local: string) {
+  const d = new Date(local + 'Z');
+  const edt = d.getUTCMonth() < 10 || (d.getUTCMonth() === 10 && d.getUTCDate() < 2) ? (d.getUTCMonth() >= 2) : false;
+  return new Date(d.getTime() + (edt ? 4 : 5) * 3600_000);
+}
+const etDay = (d: Date) => new Date(d.getTime() - 5 * 3600_000).toISOString().slice(0, 10);
+
+/* Every game of the season (data/season/games-*.json, from team schedules) plus hand-curated playoff
+   info in data/games.json (round names, stream links, small-school brackets). Game ids are stable
+   ("m_" + MaxPreps contest id) so game pages, box scores and links survive re-seeding.
+   Followers get notified about games that went final or were newly scheduled since the last seed. */
+async function seedGames(idBySlug: Map<string, string>) {
+  const season = readParts('season').filter((x: any) => x.kind === 'game');
+  type Row = { id: string; season: number; date: Date; homeId: string; awayId: string; homeScore: number | null; awayScore: number | null;
+    status: GameStatus; round: string | null; overtime: boolean; venue: string | null; streamUrl: string | null; source: string };
+  const rows: Row[] = [];
+  // Opponents we don't have yet (out-of-state, unranked) become minimal school rows.
+  const missing = new Map<string, any>();
+  for (const g of season) for (const t of [g.h, g.a]) if (!idBySlug.has(t.s) && !missing.has(t.s)) missing.set(t.s, t);
+  if (missing.size) {
+    await prisma.school.createMany({ data: [...missing.values()].map((t) => ({ slug: t.s, name: t.n, city: t.c || '', state: t.st || 'FL', association: 'INDEPENDENT' as Association })), skipDuplicates: true });
+    for (const r of await prisma.school.findMany({ where: { slug: { in: [...missing.keys()] } }, select: { id: true, slug: true } })) idBySlug.set(r.slug, r.id);
+  }
+  // Curated games (playoff round names, stream links) keyed by day + the two schools.
+  const curated = new Map<string, any>(); const usedCurated = new Set<any>();
+  for (const g of games as any[]) { const k = [etDay(new Date(g.date)), [g.home, g.away].sort().join('|')].join('|'); curated.set(k, g); }
+  for (const g of season) {
+    const homeId = idBySlug.get(g.h.s), awayId = idBySlug.get(g.a.s);
+    if (!homeId || !awayId) continue;
+    const date = etDate(g.d);
+    const cur = curated.get([etDay(date), [g.h.s, g.a.s].sort().join('|')].join('|'));
+    if (cur) usedCurated.add(cur);
+    const final = g.hs != null && g.as != null;
+    rows.push({ id: g.id, season: 2026, date, homeId, awayId, homeScore: final ? g.hs : null, awayScore: final ? g.as : null,
+      status: final ? 'FINAL' : 'SCHEDULED', round: cur?.round ?? g.r ?? 'Regular season', overtime: false, venue: null,
+      streamUrl: cur?.streamUrl ?? null, source: 'seed' });
+  }
+  for (const g of games as any[]) {
+    if (usedCurated.has(g)) continue;
+    const homeId = idBySlug.get(g.home), awayId = idBySlug.get(g.away);
+    if (!homeId || !awayId) continue;
+    rows.push({ id: 'c_' + sha(`${g.home}|${g.away}|${g.date}|${g.round}`).slice(0, 20), season: g.season, date: new Date(g.date), homeId, awayId,
+      homeScore: g.homeScore, awayScore: g.awayScore, status: g.status as GameStatus, round: g.round, overtime: !!g.overtime,
+      venue: g.venue ?? null, streamUrl: g.streamUrl ?? null, source: 'seed' });
+  }
+  // What the database had before, for stream links pasted in the admin and for notifications.
+  const before = new Map((await prisma.game.findMany({ where: { source: 'seed' }, select: { id: true, status: true, streamUrl: true } })).map((x) => [x.id, x]));
+  for (const r of rows) { const b = before.get(r.id); if (!r.streamUrl && b?.streamUrl) r.streamUrl = b.streamUrl; }
+  const ids = new Set<string>(); const uniq = rows.filter((r) => !ids.has(r.id) && ids.add(r.id));
+  await prisma.game.deleteMany({ where: { source: 'seed' } });
+  for (let i = 0; i < uniq.length; i += 1000) await prisma.game.createMany({ data: uniq.slice(i, i + 1000) });
+  console.log(`games: ${uniq.length} (${season.length} from schedules, ${missing.size} new opponent schools)`);
+
+  // Notifications: only when the previous seed used the same stable ids (skip on the first run).
+  if (![...before.keys()].some((id) => ids.has(id))) return;
+  const now = Date.now(); let sent = 0;
+  const named = await prisma.game.findMany({ where: { id: { in: uniq.map((r) => r.id) } }, include: { home: true, away: true } });
+  for (const g of named) {
+    const b = before.get(g.id);
+    if (g.status === 'FINAL' && (!b || b.status !== 'FINAL') && now - g.date.getTime() < 10 * 86400_000) sent += await notifyFollowers(prisma, [g.homeId, g.awayId], finalAlert(g));
+    else if (g.status === 'SCHEDULED' && !b && g.date.getTime() > now) sent += await notifyFollowers(prisma, [g.homeId, g.awayId], scheduledAlert(g));
+  }
+  console.log(`notifications sent to ${sent} followers`);
+}
+
+/* Per-game player stats (data/season/box-*.json): { kind: "box", g: gameId, s: teamSlug,
+   p: [[last, firstInitial, jersey, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints, tfl]] }.
+   Players resolve to the same ids the roster loader uses. */
+async function seedBoxScores(idBySlug: Map<string, string>) {
+  const box = readParts('season').filter((x: any) => x.kind === 'box');
+  if (!box.length) return;
+  const players = await prisma.player.findMany({ select: { id: true, schoolId: true, firstName: true, lastName: true } });
+  const all = new Set(players.map((p) => p.id));
+  const byKey = new Map(players.filter((p) => !p.id.startsWith('r_')).map((p) => [`${p.schoolId}|${p.lastName.toLowerCase()}|${p.firstName[0]?.toLowerCase()}`, p.id]));
+  const gameIds = new Set((await prisma.game.findMany({ where: { id: { startsWith: 'm_' } }, select: { id: true } })).map((g) => g.id));
+  const rows: any[] = []; const seen = new Set<string>(); let skipped = 0;
+  for (const b of box) {
+    const schoolId = idBySlug.get(b.s);
+    if (!schoolId || !gameIds.has(b.g)) { skipped += b.p.length; continue; }
+    for (const [last, init, jersey, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints, tfl] of b.p) {
+      const id = byKey.get(`${schoolId}|${String(last).toLowerCase()}|${String(init).toLowerCase()}`) ?? 'r_' + sha(`${b.s}|${last}|${init}|${jersey}`).slice(0, 22);
+      if (!all.has(id) || seen.has(id + b.g)) { skipped++; continue; }
+      seen.add(id + b.g);
+      rows.push({ playerId: id, gameId: b.g, schoolId, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints, tfl });
+    }
+  }
+  await prisma.playerGameStat.deleteMany({});
+  for (let i = 0; i < rows.length; i += 1000) await prisma.playerGameStat.createMany({ data: rows.slice(i, i + 1000), skipDuplicates: true });
+  console.log(`box scores: ${rows.length} player-game lines (${skipped} unmatched)`);
 }
 
 main().then(() => prisma.$disconnect()).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });

@@ -55,6 +55,8 @@ model School {
   seasons        TeamSeason[]
   players        Player[]
   homeGames      Game[]        @relation("home")
+  followers      Follow[]
+  gameStats      PlayerGameStat[]
   awayGames      Game[]        @relation("away")
   coaches        User[]
   createdAt      DateTime      @default(now())
@@ -102,6 +104,7 @@ model Game {
   streamUrl  String?     // NFHS Network (or other) link to watch the game
   source     String      @default("manual")
   submission ScoreSubmission?
+  playerStats PlayerGameStat[]
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
@@ -129,6 +132,7 @@ model Player {
   claimedById   String?
   ratings       RecruitRating[]
   stats         PlayerSeasonStat[]
+  gameStats     PlayerGameStat[]
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 
@@ -186,6 +190,9 @@ model User {
   submissions   ScoreSubmission[] @relation("submitter")
   reviews       ScoreSubmission[] @relation("reviewer")
   claims        Player[]
+  follows       Follow[]
+  notifications Notification[]
+  pushSubs      PushSubscription[]
   createdAt     DateTime          @default(now())
 }
 
@@ -209,4 +216,70 @@ model ScoreSubmission {
   createdAt   DateTime         @default(now())
 
   @@index([status, createdAt])
+}
+
+/// One player's stats in one game (from the box score).
+model PlayerGameStat {
+  id        String  @id @default(cuid())
+  player    Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  playerId  String
+  game      Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  gameId    String
+  school    School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId  String
+  passComp  Int     @default(0)
+  passAtt   Int     @default(0)
+  passYds   Int     @default(0)
+  passTd    Int     @default(0)
+  passInt   Int     @default(0)
+  rushAtt   Int     @default(0)
+  rushYds   Int     @default(0)
+  rushTd    Int     @default(0)
+  rec       Int     @default(0)
+  recYds    Int     @default(0)
+  recTd     Int     @default(0)
+  tackles   Float   @default(0)
+  sacks     Float   @default(0)
+  ints      Int     @default(0)
+  tfl       Float   @default(0)
+
+  @@unique([playerId, gameId])
+  @@index([gameId])
+}
+
+/// A fan following a team.
+model Follow {
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId  String
+  createdAt DateTime @default(now())
+
+  @@id([userId, schoolId])
+  @@index([schoolId])
+}
+
+/// An alert shown in the bell menu (and sent as a push notification when the user turned those on).
+model Notification {
+  id        String    @id @default(cuid())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  title     String
+  body      String
+  url       String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  @@index([userId, createdAt])
+}
+
+/// A browser/phone that agreed to receive push notifications.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
 }
