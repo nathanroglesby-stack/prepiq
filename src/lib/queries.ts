@@ -2,7 +2,21 @@ import { prisma } from './db';
 import type { RatingService } from '@prisma/client';
 
 export const SEASON = Number(process.env.CURRENT_SEASON ?? 2026);
-export const PLAYOFF_ROUNDS = /regional|state|final|semifinal|quarterfinal|league/i;
+export const PLAYOFF_ROUNDS = /^(?!regular season$|district$)./i;
+
+/* Playoff brackets, in the order the site lists them. A game's round is "<division> <stage>",
+   e.g. "3A State Semifinal" or "Open Division Week 2". */
+export const DIVISIONS = ['6A', '5A', '4A', '3A', '2A', '1A', 'Open Division', 'FIT 6A-4A', 'FIT 3A-1A', 'Independent League 1', 'Independent League 2', 'SSAA'];
+export function splitRound(round: string | null | undefined): { division: string; stage: string } {
+  const r = round ?? '';
+  const division = [...DIVISIONS].sort((a, b) => b.length - a.length).find((d) => r.startsWith(d + ' ')) ?? '';
+  return { division, stage: division ? r.slice(division.length + 1) : r };
+}
+
+export async function counties(): Promise<string[]> {
+  const rows = await prisma.school.findMany({ where: { county: { not: null } }, select: { county: true }, distinct: ['county'], orderBy: { county: 'asc' } });
+  return rows.map((r) => r.county as string);
+}
 
 export async function rankedTeams(opts: { cls?: string; county?: string; q?: string; take?: number; skip?: number }) {
   const where: any = { season: SEASON, school: {} };
@@ -11,9 +25,9 @@ export async function rankedTeams(opts: { cls?: string; county?: string; q?: str
   else if (opts.cls) where.school.classification = opts.cls;
   if (opts.county) where.school.county = opts.county;
   if (opts.q) where.school.OR = [
-    { name: { contains: opts.q, mode: 'insensitive' } },
-    { city: { contains: opts.q, mode: 'insensitive' } },
-    { headCoach: { contains: opts.q, mode: 'insensitive' } },
+    { name: { contains: opts.q, mode: 'insensitive' as const } },
+    { city: { contains: opts.q, mode: 'insensitive' as const } },
+    { headCoach: { contains: opts.q, mode: 'insensitive' as const } },
   ];
   const [rows, total] = await Promise.all([
     prisma.teamSeason.findMany({
@@ -26,16 +40,17 @@ export async function rankedTeams(opts: { cls?: string; county?: string; q?: str
   return { rows, total };
 }
 
-export async function recruits(opts: { cls?: number; q?: string; sort?: RatingService; take?: number }) {
+export async function recruits(opts: { cls?: number; q?: string; sort?: RatingService; take?: number; county?: string }) {
   const sort = opts.sort ?? 'INDUSTRY';
   const players = await prisma.player.findMany({
     where: {
       ratings: { some: { service: sort } },
       ...(opts.cls ? { classYear: opts.cls } : {}),
+      ...(opts.county ? { school: { county: opts.county } } : {}),
       ...(opts.q ? { OR: [
-        { lastName: { contains: opts.q, mode: 'insensitive' } }, { firstName: { contains: opts.q, mode: 'insensitive' } },
-        { schoolName: { contains: opts.q, mode: 'insensitive' } }, { position: { contains: opts.q, mode: 'insensitive' } },
-        { commitment: { contains: opts.q, mode: 'insensitive' } },
+        { lastName: { contains: opts.q, mode: 'insensitive' as const } }, { firstName: { contains: opts.q, mode: 'insensitive' as const } },
+        { schoolName: { contains: opts.q, mode: 'insensitive' as const } }, { position: { contains: opts.q, mode: 'insensitive' as const } },
+        { commitment: { contains: opts.q, mode: 'insensitive' as const } },
       ] } : {}),
     },
     include: { ratings: true, school: true },
