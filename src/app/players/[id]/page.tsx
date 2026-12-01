@@ -6,9 +6,10 @@ import { height, playerName } from '@/lib/names';
 import { CommitTag, RatingCell } from '@/components/Rating';
 
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
-  const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } } } });
+  const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
   if (!p) notFound();
   const ind = rating(p, 'INDUSTRY');
+  const log = [...p.gameStats].sort((a, b) => a.game.date.getTime() - b.game.date.getTime());
   return (
     <>
       <section className="hero band"><div className="wrap">
@@ -29,6 +30,19 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
             ['Pass yds', s.passYds], ['Pass TD', s.passTd], ['INT', s.passInt], ['Rush yds', s.rushYds], ['Rush TD', s.rushTd], ['Rec yds', s.recYds], ['Rec TD', s.recTd],
           ].filter(([, v]) => v).map(([k, v]) => <div key={k as string}><div className="sub">{k}</div><div className="num" style={{ fontSize: 28 }}>{v as number}</div></div>)}</div></div>
         ))}
+        {!!log.length && <div className="card scroll" style={{ gridColumn: '1 / -1' }}><h2>Game log</h2><table>
+          <thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th className="r">Pass</th><th className="r">Rush</th><th className="r">Rec</th><th className="r">Tkl</th><th className="r">Sck</th><th className="r">Int</th></tr></thead>
+          <tbody>{log.map((l) => { const g = l.game; const home = g.homeId === l.schoolId; const opp = home ? g.away : g.home;
+            const us = home ? g.homeScore : g.awayScore, them = home ? g.awayScore : g.homeScore;
+            return <tr key={l.id}>
+              <td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td>
+              <td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td>
+              <td className="r"><Link href={`/games/${g.id}`}>{g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}` : 'Box'}</Link></td>
+              <td className="r">{l.passAtt ? `${l.passComp}/${l.passAtt}, ${l.passYds} yds, ${l.passTd} TD` : '—'}</td>
+              <td className="r">{l.rushAtt ? `${l.rushAtt}-${l.rushYds}, ${l.rushTd} TD` : '—'}</td>
+              <td className="r">{l.rec ? `${l.rec}-${l.recYds}, ${l.recTd} TD` : '—'}</td>
+              <td className="r">{l.tackles || '—'}</td><td className="r">{l.sacks || '—'}</td><td className="r">{l.ints || '—'}</td>
+            </tr>; })}</tbody></table></div>}
         {!p.claimed && <div className="card"><h2>Is this you?</h2><p className="sub">Players and parents can claim this profile to add highlights and choose to show a full name. Email the site admin from your school or family account to verify.</p></div>}
       </div></section>
     </>
