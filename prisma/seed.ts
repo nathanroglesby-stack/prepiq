@@ -4,6 +4,9 @@ import { PrismaClient, Association, GameStatus, RatingService } from '@prisma/cl
 import schools from '../data/schools.json';
 import games from '../data/games.json';
 import players from '../data/players.json';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const prisma = new PrismaClient();
 
@@ -77,6 +80,50 @@ async function main() {
     n++;
   }
   console.log(`players: ${n}`);
+  await seedRosters(idBySlug);
+}
+
+/* Full team rosters and season stats (data/rosters/*.json).
+   Each file is an array of { s: schoolSlug, n: schoolName, p: [[first, last, grade, jersey, heightIn, weightLb, position, stats|0]] }
+   where stats = [gp, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints, tfl].
+   Player ids are stable hashes, so profile links and claims survive re-seeding. */
+async function seedRosters(idBySlug: Map<string, string>) {
+  const dir = join(__dirname, '../data/rosters');
+  if (!existsSync(dir)) return;
+  const SEASON = 2026;
+  const schoolRows = await prisma.school.findMany({ select: { id: true, name: true } });
+  const byName = new Map<string, string | null>();
+  for (const r of schoolRows) byName.set(r.name.toLowerCase(), byName.has(r.name.toLowerCase()) ? null : r.id);
+  const existing = await prisma.player.findMany({ where: { NOT: { id: { startsWith: 'r_' } } }, select: { id: true, schoolId: true, firstName: true, lastName: true, stats: { select: { season: true } } } });
+  const known = new Map(existing.map((p) => [`${p.schoolId}|${p.lastName.toLowerCase()}|${p.firstName[0]?.toLowerCase()}`, p]));
+  const playerRows: any[] = []; const statRows: any[] = []; let teams = 0, unmatched = 0;
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
+    for (const t of JSON.parse(readFileSync(join(dir, f), 'utf8')) as { s: string; n: string; p: any[] }[]) {
+      const schoolId = idBySlug.get(t.s) ?? byName.get(t.n.toLowerCase()) ?? null;
+      if (!schoolId) { unmatched++; continue; }
+      teams++;
+      for (const [first, last, grade, jersey, heightIn, weightLb, position, st] of t.p) {
+        if (!last) continue;
+        const key = `${schoolId}|${String(last).toLowerCase()}|${String(first)[0]?.toLowerCase()}`;
+        const match = known.get(key);
+        const id = match ? match.id : 'r_' + createHash('sha1').update(`${t.s}|${last}|${first}|${jersey}`).digest('hex').slice(0, 22);
+        if (!match) {
+          playerRows.push({ id, firstName: String(first), lastName: String(last), schoolId, schoolName: t.n, position: position || null,
+            classYear: grade ? 2039 - Number(grade) : null, jersey: jersey || null, heightIn: heightIn || null, weightLb: weightLb || null });
+        }
+        if (Array.isArray(st) && !(match && match.stats.some((x) => x.season === SEASON))) {
+          const [games, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints] = st;
+          statRows.push({ playerId: id, season: SEASON, games, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints });
+        }
+      }
+    }
+  }
+  const ids = new Set<string>(); const uniqPlayers = playerRows.filter((p) => !ids.has(p.id) && ids.add(p.id));
+  const sids = new Set<string>(); const uniqStats = statRows.filter((s) => !sids.has(s.playerId) && sids.add(s.playerId));
+  for (let i = 0; i < uniqPlayers.length; i += 1000) await prisma.player.createMany({ data: uniqPlayers.slice(i, i + 1000), skipDuplicates: true });
+  await prisma.playerSeasonStat.deleteMany({ where: { season: SEASON, playerId: { startsWith: 'r_' } } });
+  for (let i = 0; i < uniqStats.length; i += 1000) await prisma.playerSeasonStat.createMany({ data: uniqStats.slice(i, i + 1000), skipDuplicates: true });
+  console.log(`rosters: ${teams} teams, ${uniqPlayers.length} players, ${uniqStats.length} stat lines, ${unmatched} unmatched teams`);
 }
 
 main().then(() => prisma.$disconnect()).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });
