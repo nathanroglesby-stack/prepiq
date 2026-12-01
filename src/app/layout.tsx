@@ -1,0 +1,41 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Barlow, Barlow_Condensed } from 'next/font/google';
+import { auth } from '@/auth';
+import './globals.css';
+
+const body = Barlow({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-body' });
+const display = Barlow_Condensed({ subsets: ['latin'], weight: ['600', '700', '800'], variable: '--font-display' });
+
+export const metadata: Metadata = {
+  title: { default: 'PrepIQ – Florida High School Football', template: '%s · PrepIQ' },
+  description: 'Scores, rankings, playoffs, teams and recruiting for Florida high school football.',
+};
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = await auth();
+  const role = session?.user?.role;
+  return (
+    <html lang="en" className={`${body.variable} ${display.variable}`}>
+      <body>
+        <header className="top">
+          <Link className="logo" href="/">Prep<b>IQ</b></Link>
+          <nav className="nav" aria-label="Main">
+            <Link href="/">Scores</Link>
+            <Link href="/teams">Teams</Link>
+            <Link href="/recruits">Recruits</Link>
+            <Link href="/playoffs">Playoffs</Link>
+            <Link href="/ask">Ask PrepIQ</Link>
+            <Link href="/submit">Submit a score</Link>
+            {role === 'ADMIN' && <Link href="/admin">Admin</Link>}
+            {session ? <Link href="/account">Account</Link> : <Link href="/login">Sign in</Link>}
+          </nav>
+        </header>
+        <main>{children}</main>
+        <footer className="band"><div className="wrap">
+          PrepIQ · Florida high school football. Player names show as first initial and last name unless a player or parent has claimed the profile. <Link href="/about">About our data</Link>
+        </div></footer>
+      </body>
+    </html>
+  );
+}
