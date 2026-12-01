@@ -11,7 +11,7 @@ Scores, state rankings, playoff brackets, team pages, player profiles and recrui
 | Area | Route | Notes |
 |---|---|---|
 | Home scoreboard | `/` | Latest final, next big game, coming up, Florida top 10, latest finals |
-| State rankings | `/teams` | Filter by class (7A–1A, SSAA, Independent) or Brevard, search school/city/coach, paged |
+| State rankings | `/teams` | Filter by class (6A–1A, SSAA, Independent) and any of Florida's 67 counties, search school/city/coach, paged |
 | Team page | `/teams/[slug]` | Record, state rank, district, schedule and results, player stats, recruits |
 | Recruiting | `/recruits` | ESPN, Rivals/On3, 247Sports and Industry ratings; filter by class, re-rank by service, search |
 | Player profile | `/players/[id]` | Ratings, season stats, commitment, "Is this you?" claim prompt |
@@ -68,7 +68,7 @@ The daily sync in `vercel.json` calls `/api/sync` at 07:00 UTC; it does nothing 
 
 ## Where the data comes from
 
-- **Seed snapshot (`/data`)** — collected Dec 1, 2026 for the prototype: 120 schools (Florida's top 100 in the MaxPreps state rankings plus all of Brevard County), 18 games (Merritt Island's season and the 3A Region 2 bracket), 116 players (Florida's top 100 recruits, every rated Brevard recruit, and Merritt Island stat leaders). Sources: FHSAA, MaxPreps, On3/Rivals, ESPN, 247Sports, floridahsfootball.com.
+- **Seed snapshot (`/data`)** — collected Dec 1, 2026 for the prototype: 577 schools (all 557 teams in the MaxPreps Florida rankings with record, class, district, county and head coach, plus small SSAA schools from the playoff brackets), 327 games (every 2026 playoff game statewide — FHSAA 1A–6A, Open Division, FIT, Independent League and SSAA — plus Merritt Island's regular season), 116 players (Florida's top 100 recruits, every rated Brevard recruit, and Merritt Island stat leaders). Sources: FHSAA, MaxPreps, On3/Rivals, ESPN, 247Sports, floridahsfootball.com.
 - **Important:** that snapshot is for building and demoing. MaxPreps, On3, ESPN and 247Sports data is copyrighted and their terms don't allow republishing it on a public site. **Before you launch publicly, replace or license it:**
   - **Scores and records:** from coach/parent submissions (built in), and/or a licensed feed. MaxPreps is the FHSAA's official stats partner — ask PlayOn/MaxPreps about a data partnership.
   - **Recruiting ratings:** license them, link out to the source, or drop the columns and show your own evaluations.
