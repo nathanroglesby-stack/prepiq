@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
-import { SEASON } from '@/lib/queries';
+import { SEASON, upcomingSince } from '@/lib/queries';
 import { height, playerName, record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
@@ -39,6 +39,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
     prisma.follow.count({ where: { schoolId: school.id } }),
     session?.user ? prisma.follow.findUnique({ where: { userId_schoolId: { userId: session.user.id, schoolId: school.id } } }) : null,
   ]);
+  const since = upcomingSince();
   const s = school.seasons[0];
   const finals = games.filter((g) => g.status === 'FINAL');
   const pf = finals.reduce((a, g) => a + (g.homeId === school.id ? g.homeScore! : g.awayScore!), 0);
@@ -65,8 +66,9 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
             {games.map((g) => {
               const home = g.homeId === school.id; const opp = home ? g.away : g.home;
               const us = home ? g.homeScore : g.awayScore; const them = home ? g.awayScore : g.homeScore;
-              const res = g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || g.status !== 'FINAL') && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} small />}</td></tr>;
+              const past = g.status !== 'FINAL' && g.date < since;
+              const res = g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || (g.status !== 'FINAL' && !past)) && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} small />}</td></tr>;
             })}</tbody></table> : <p className="sub">No games on file yet. Coaches can <Link href="/submit">submit scores</Link>.</p>}
         </div>
         <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
