@@ -99,6 +99,7 @@ model Game {
   round      String?     // "Regular season", "3A Regional Final", ...
   overtime   Boolean     @default(false)
   venue      String?
+  streamUrl  String?     // NFHS Network (or other) link to watch the game
   source     String      @default("manual")
   submission ScoreSubmission?
   createdAt  DateTime    @default(now())

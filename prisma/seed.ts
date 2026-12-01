@@ -39,13 +39,16 @@ async function main() {
   }
   console.log(`schools: ${idBySlug.size}`);
 
+  // Keep stream links an admin pasted in, across re-seeds.
+  const kept = new Map((await prisma.game.findMany({ where: { source: 'seed', streamUrl: { not: null } }, select: { homeId: true, awayId: true, round: true, streamUrl: true } }))
+    .map((x) => [`${x.homeId}|${x.awayId}|${x.round}`, x.streamUrl]));
   await prisma.game.deleteMany({ where: { source: 'seed' } });
   for (const g of games) {
     await prisma.game.create({
       data: {
         season: g.season, date: new Date(g.date), homeId: idBySlug.get(g.home)!, awayId: idBySlug.get(g.away)!,
         homeScore: g.homeScore, awayScore: g.awayScore, status: g.status as GameStatus, round: g.round,
-        overtime: g.overtime, venue: g.venue, source: 'seed',
+        overtime: g.overtime, venue: g.venue, streamUrl: (g as any).streamUrl ?? kept.get(`${idBySlug.get(g.home)}|${idBySlug.get(g.away)}|${g.round}`) ?? null, source: 'seed',
       },
     });
   }
