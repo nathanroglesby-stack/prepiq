@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
 import { height, playerName, record } from '@/lib/names';
+import { Watch } from '@/components/Watch';
 import type { PlayerSeasonStat } from '@prisma/client';
 
 type Col = [string, (s: PlayerSeasonStat) => string | number];
@@ -52,12 +53,12 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
       </div></section>
       <section className="band"><div className="wrap grid2">
         <div className="card scroll"><h2>{SEASON} schedule</h2>
-          {games.length ? <table><thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th>Round</th></tr></thead><tbody>
+          {games.length ? <table><thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th>Round</th><th></th></tr></thead><tbody>
             {games.map((g) => {
               const home = g.homeId === school.id; const opp = home ? g.away : g.home;
               const us = home ? g.homeScore : g.awayScore; const them = home ? g.awayScore : g.homeScore;
               const res = g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><b>{res}</b></td><td className="sub">{g.round}</td></tr>;
+              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><b>{res}</b></td><td className="sub">{g.round}</td><td>{(g.streamUrl || g.status !== 'FINAL') && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} small />}</td></tr>;
             })}</tbody></table> : <p className="sub">No games on file yet. Coaches can <Link href="/submit">submit scores</Link>.</p>}
         </div>
         <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
