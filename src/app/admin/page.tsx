@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
 import { requireRole } from '@/auth';
 import { approveSubmission, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl } from './actions';
-import { SEASON } from '@/lib/queries';
+import { SEASON, upcomingSince } from '@/lib/queries';
 
 export const metadata = { title: 'Admin' };
 export const dynamic = 'force-dynamic';
@@ -14,7 +14,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     prisma.user.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
     prisma.school.findMany({ select: { id: true, name: true, city: true }, orderBy: { name: 'asc' } }),
     p ? prisma.player.findMany({ where: { lastName: { contains: p, mode: 'insensitive' } }, take: 20 }) : Promise.resolve([]),
-    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED' }, include: { home: true, away: true }, orderBy: { date: 'asc' } }),
+    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED', date: { gte: upcomingSince() } }, include: { home: true, away: true }, orderBy: { date: 'asc' } }),
   ]);
   return (
     <section className="band"><div className="wrap">
