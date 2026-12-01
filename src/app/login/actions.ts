@@ -24,7 +24,9 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   if (!parsed.success) return { error: 'Enter your name, a valid email and a password of at least 10 characters.' };
   const email = parsed.data.email.toLowerCase();
   if (await prisma.user.findUnique({ where: { email } })) return { error: 'An account with that email already exists.' };
-  await prisma.user.create({ data: { email, name: parsed.data.name, passwordHash: await bcrypt.hash(parsed.data.password, 12), role: 'FAN' } });
+  // The very first account on a new site becomes the admin; everyone after that starts as a fan.
+  const firstUser = (await prisma.user.count({ where: { role: 'ADMIN' } })) === 0;
+  await prisma.user.create({ data: { email, name: parsed.data.name, passwordHash: await bcrypt.hash(parsed.data.password, 12), role: firstUser ? 'ADMIN' : 'FAN' } });
   try { await signIn('credentials', { email, password: parsed.data.password, redirectTo: '/account' }); } catch (e) { if (e instanceof AuthError) return { error: 'Account created. Please sign in.' }; throw e; }
   return {};
 }
