@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { SEASON, rankedTeams, splitRound } from '@/lib/queries';
 import { record } from '@/lib/names';
+import { Watch } from '@/components/Watch';
 
 export const revalidate = 300;
 
@@ -53,6 +54,7 @@ export default async function Home() {
                   <td className="sub" style={{ whiteSpace: 'nowrap' }}>{time(g.date)}</td>
                   <td><Link href={`/teams/${g.away.slug}`}>{g.away.name}</Link> <small className="sub">{record(g.away.seasons[0])}</small> at <Link href={`/teams/${g.home.slug}`}><b>{g.home.name}</b></Link> <small className="sub">{record(g.home.seasons[0])}</small><div className="sub">{g.home.city}{g.home.county ? `, ${g.home.county} County` : ''}</div></td>
                   <td><Link href={`/playoffs?division=${encodeURIComponent(division)}`}>{division}</Link><div className="sub">{stage}</div></td>
+                  <td className="r"><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} /></td>
                 </tr>);
               })}</tbody></table></div>
             </div>

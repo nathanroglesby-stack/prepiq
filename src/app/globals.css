@@ -46,3 +46,8 @@ footer{background:var(--turf2);color:#CFE2D5;font-size:14px}
 .note{font-size:13px;color:var(--mute);max-width:90ch}
 .form{display:grid;gap:12px;max-width:520px}
 .err{color:#B42318;font-weight:600}
+
+.watch{display:inline-flex;align-items:center;gap:4px;background:#C8102E;color:#fff;border-radius:999px;padding:6px 12px;font-weight:700;font-size:13px;text-decoration:none;white-space:nowrap;min-height:32px}
+.watch:hover{filter:brightness(1.1)}
+.watch.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.watch.sm{padding:4px 10px;font-size:12px;min-height:28px}
