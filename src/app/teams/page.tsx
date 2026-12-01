@@ -9,7 +9,12 @@ export default async function Teams({ searchParams }: { searchParams: Promise<Re
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page ?? 1));
   const { rows, total } = await rankedTeams({ cls: sp.cls, county: sp.county, q: sp.q, take: 50, skip: (page - 1) * 50 });
-  const href = (o: Record<string, string | undefined>) => '/teams?' + new URLSearchParams(Object.entries({ ...sp, page: undefined, ...o }).filter(([, v]) => v) as [string, string][]).toString();
+  const href = (o: Record<string, string | undefined>) => {
+    const merged: Record<string, string | undefined> = { ...sp, page: undefined, ...o };
+    const pairs: [string, string][] = [];
+    for (const [k, v] of Object.entries(merged)) if (v) pairs.push([k, v]);
+    return '/teams?' + new URLSearchParams(pairs).toString();
+  };
   return (
     <section className="band"><div className="wrap">
       <div><p className="sub">{total} teams</p><h1>Florida football rankings</h1></div>
