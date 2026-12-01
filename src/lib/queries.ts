@@ -2,6 +2,8 @@ import { prisma } from './db';
 import type { RatingService } from '@prisma/client';
 
 export const SEASON = Number(process.env.CURRENT_SEASON ?? 2026);
+/** Games scheduled before this moment with no score are treated as "no score reported", not upcoming. */
+export const upcomingSince = () => new Date(Date.now() - 6 * 3600_000);
 export const PLAYOFF_ROUNDS = /^(?!regular season$|district$)./i;
 
 /* Playoff brackets, in the order the site lists them. A game's round is "<division> <stage>",
