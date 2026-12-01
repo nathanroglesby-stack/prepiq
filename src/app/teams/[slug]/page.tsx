@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
 import { height, playerName, record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
+import { FollowButton } from '@/components/FollowButton';
+import { auth } from '@/auth';
 import type { PlayerSeasonStat } from '@prisma/client';
 
 type Col = [string, (s: PlayerSeasonStat) => string | number];
@@ -32,6 +34,11 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
     where: { season: SEASON, OR: [{ homeId: school.id }, { awayId: school.id }] },
     include: { home: true, away: true }, orderBy: { date: 'asc' },
   });
+  const session = await auth();
+  const [followers, mine] = await Promise.all([
+    prisma.follow.count({ where: { schoolId: school.id } }),
+    session?.user ? prisma.follow.findUnique({ where: { userId_schoolId: { userId: session.user.id, schoolId: school.id } } }) : null,
+  ]);
   const s = school.seasons[0];
   const finals = games.filter((g) => g.status === 'FINAL');
   const pf = finals.reduce((a, g) => a + (g.homeId === school.id ? g.homeScore! : g.awayScore!), 0);
@@ -45,6 +52,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
       <section className="hero band" style={school.colorHex ? { borderBottom: `8px solid ${school.colorHex}` } : undefined}><div className="wrap">
         <p style={{ margin: 0 }}>{school.city}, FL{school.county ? ` · ${school.county} County` : ''} · {school.district ?? school.classification ?? school.association}{school.headCoach ? ` · Head coach ${school.headCoach}` : ''}</p>
         <h1>{school.name}{school.mascot ? ` ${school.mascot}` : ''}</h1>
+        <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} /></p>
         <div className="kpis">{[
           ['Record', record(s)], ['State rank', s?.stateRank ? `No. ${s.stateRank}` : '—'],
           ['District', s?.districtRecord ? `${s.districtRecord}${s.districtFinish ? ` (${s.districtFinish})` : ''}` : '—'],
@@ -58,7 +66,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
               const home = g.homeId === school.id; const opp = home ? g.away : g.home;
               const us = home ? g.homeScore : g.awayScore; const them = home ? g.awayScore : g.homeScore;
               const res = g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><b>{res}</b></td><td className="sub">{g.round}</td><td>{(g.streamUrl || g.status !== 'FINAL') && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} small />}</td></tr>;
+              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || g.status !== 'FINAL') && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} small />}</td></tr>;
             })}</tbody></table> : <p className="sub">No games on file yet. Coaches can <Link href="/submit">submit scores</Link>.</p>}
         </div>
         <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
