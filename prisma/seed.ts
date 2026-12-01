@@ -96,7 +96,7 @@ async function seedRosters(idBySlug: Map<string, string>) {
   for (const r of schoolRows) byName.set(r.name.toLowerCase(), byName.has(r.name.toLowerCase()) ? null : r.id);
   const existing = await prisma.player.findMany({ where: { NOT: { id: { startsWith: 'r_' } } }, select: { id: true, schoolId: true, firstName: true, lastName: true, stats: { select: { season: true } } } });
   const known = new Map(existing.map((p) => [`${p.schoolId}|${p.lastName.toLowerCase()}|${p.firstName[0]?.toLowerCase()}`, p]));
-  const playerRows: any[] = []; const statRows: any[] = []; let teams = 0, unmatched = 0;
+  const playerRows: any[] = []; const statRows: any[] = []; const fills: { id: string; data: any }[] = []; let teams = 0, unmatched = 0;
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
     for (const t of JSON.parse(readFileSync(join(dir, f), 'utf8')) as { s: string; n: string; p: any[] }[]) {
       const schoolId = idBySlug.get(t.s) ?? byName.get(t.n.toLowerCase()) ?? null;
@@ -107,7 +107,9 @@ async function seedRosters(idBySlug: Map<string, string>) {
         const key = `${schoolId}|${String(last).toLowerCase()}|${String(first)[0]?.toLowerCase()}`;
         const match = known.get(key);
         const id = match ? match.id : 'r_' + createHash('sha1').update(`${t.s}|${last}|${first}|${jersey}`).digest('hex').slice(0, 22);
-        if (!match) {
+        if (match) {
+          fills.push({ id, data: { jersey: jersey || undefined, heightIn: heightIn || undefined, weightLb: weightLb || undefined } });
+        } else {
           playerRows.push({ id, firstName: String(first), lastName: String(last), schoolId, schoolName: t.n, position: position || null,
             classYear: grade ? 2039 - Number(grade) : null, jersey: jersey || null, heightIn: heightIn || null, weightLb: weightLb || null });
         }
@@ -121,6 +123,7 @@ async function seedRosters(idBySlug: Map<string, string>) {
   const ids = new Set<string>(); const uniqPlayers = playerRows.filter((p) => !ids.has(p.id) && ids.add(p.id));
   const sids = new Set<string>(); const uniqStats = statRows.filter((s) => !sids.has(s.playerId) && sids.add(s.playerId));
   for (let i = 0; i < uniqPlayers.length; i += 1000) await prisma.player.createMany({ data: uniqPlayers.slice(i, i + 1000), skipDuplicates: true });
+  for (const f of fills) await prisma.player.update({ where: { id: f.id }, data: f.data });
   await prisma.playerSeasonStat.deleteMany({ where: { season: SEASON, playerId: { startsWith: 'r_' } } });
   for (let i = 0; i < uniqStats.length; i += 1000) await prisma.playerSeasonStat.createMany({ data: uniqStats.slice(i, i + 1000), skipDuplicates: true });
   console.log(`rosters: ${teams} teams, ${uniqPlayers.length} players, ${uniqStats.length} stat lines, ${unmatched} unmatched teams`);
