@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { requireRole } from '@/auth';
-import { approveSubmission, rejectSubmission, setUserRole, setPlayerPrivacy } from './actions';
+import { approveSubmission, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl } from './actions';
+import { SEASON } from '@/lib/queries';
 
 export const metadata = { title: 'Admin' };
 export const dynamic = 'force-dynamic';
@@ -8,11 +9,12 @@ export const dynamic = 'force-dynamic';
 export default async function Admin({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
   await requireRole('ADMIN');
   const { p } = await searchParams;
-  const [pending, users, schools, players] = await Promise.all([
+  const [pending, users, schools, players, upcoming] = await Promise.all([
     prisma.scoreSubmission.findMany({ where: { status: 'PENDING' }, include: { submitter: true }, orderBy: { createdAt: 'asc' } }),
     prisma.user.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
     prisma.school.findMany({ select: { id: true, name: true, city: true }, orderBy: { name: 'asc' } }),
     p ? prisma.player.findMany({ where: { lastName: { contains: p, mode: 'insensitive' } }, take: 20 }) : Promise.resolve([]),
+    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED' }, include: { home: true, away: true }, orderBy: { date: 'asc' } }),
   ]);
   return (
     <section className="band"><div className="wrap">
@@ -30,6 +32,15 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             <select name="schoolId" defaultValue={u.schoolId ?? ''} style={{ width: 260 }}><option value="">No school</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ''}</option>)}</select>
             <button className="btn ghost">Save</button></form></td></tr>)}
       </tbody></table></div>
+      <div className="card scroll"><h2>Game streams ({upcoming.filter((g) => g.streamUrl).length}/{upcoming.length} linked)</h2>
+        <p className="sub">Paste the NFHS Network event link for each upcoming game (find it on nfhsnetwork.com → the home school&apos;s page). Leave blank to show a &ldquo;Find stream&rdquo; search link instead.</p>
+        <table><tbody>{upcoming.map((g) => <tr key={g.id}>
+          <td style={{ minWidth: 220 }}><b>{g.away.name} at {g.home.name}</b><div className="sub">{g.round} · {g.date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</div></td>
+          <td style={{ width: '60%' }}><form action={setStreamUrl} style={{ display: 'flex', gap: 8 }}><input type="hidden" name="gameId" value={g.id} />
+            <input name="streamUrl" type="url" placeholder="https://www.nfhsnetwork.com/events/..." defaultValue={g.streamUrl ?? ''} />
+            <button className="btn ghost">Save</button></form></td>
+        </tr>)}</tbody></table>
+      </div>
       <div className="card"><h2>Player profile claims</h2>
         <form action="/admin" className="form" style={{ maxWidth: 360 }}><label>Find player by last name<input name="p" defaultValue={p ?? ''} /></label></form>
         <table><tbody>{players.map((pl) => <tr key={pl.id}><td>{pl.firstName} {pl.lastName} <span className="sub">{pl.position} · {pl.classYear}</span></td><td>

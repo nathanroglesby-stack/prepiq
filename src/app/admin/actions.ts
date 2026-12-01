@@ -54,3 +54,16 @@ export async function setPlayerPrivacy(form: FormData) {
   await prisma.player.update({ where: { id: String(form.get('playerId')) }, data: { claimed: form.get('claimed') === 'on', showFullName: form.get('showFullName') === 'on' } });
   revalidatePath('/admin');
 }
+
+export async function setStreamUrl(form: FormData) {
+  await requireRole('ADMIN');
+  const raw = String(form.get('streamUrl') ?? '').trim();
+  let streamUrl: string | null = null;
+  if (raw) {
+    const u = new URL(raw); // throws on garbage
+    if (u.protocol !== 'https:') throw new Error('Use an https link');
+    streamUrl = u.toString();
+  }
+  await prisma.game.update({ where: { id: String(form.get('gameId')) }, data: { streamUrl } });
+  revalidatePath('/'); revalidatePath('/playoffs'); revalidatePath('/admin');
+}
