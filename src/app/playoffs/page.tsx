@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/db';
-import { DIVISIONS, PLAYOFF_ROUNDS, SEASON, splitRound } from '@/lib/queries';
+import { DIVISIONS, PLAYOFF_ROUNDS, SEASON, splitRound, upcomingSince } from '@/lib/queries';
 import { Watch } from '@/components/Watch';
 
 export const metadata = { title: 'Playoffs' };
@@ -26,7 +26,8 @@ export default async function Playoffs({ searchParams }: { searchParams: Promise
     .map((g) => ({ ...g, ...splitRound(g.round) }));
   const present = DIVISIONS.filter((d) => games.some((g) => g.division === d));
   const shown = pick && present.includes(pick) ? [pick] : present;
-  const upcoming = games.filter((g) => g.status === 'SCHEDULED' && shown.includes(g.division));
+  const since = upcomingSince();
+  const upcoming = games.filter((g) => g.status === 'SCHEDULED' && g.date >= since && shown.includes(g.division));
   return (
     <section className="band"><div className="wrap">
       <div><p className="sub">{SEASON} FHSAA State Championship Series, Open Division, FIT, Independent League and SSAA playoffs · home team listed second</p><h1>Playoffs</h1><p className="sub">Most FHSAA playoff games stream live on NFHS Network (subscription required).</p></div>
