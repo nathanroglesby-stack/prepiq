@@ -11,7 +11,12 @@ export default async function Recruits({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const sort = (SORTS.find(([k]) => k === sp.sort)?.[0] ?? 'INDUSTRY') as RatingService;
   const list = await recruits({ cls: sp.cls ? Number(sp.cls) : undefined, q: sp.q, sort });
-  const href = (o: Record<string, string | undefined>) => '/recruits?' + new URLSearchParams(Object.entries({ ...sp, ...o }).filter(([, v]) => v) as [string, string][]).toString();
+  const href = (o: Record<string, string | undefined>) => {
+    const merged: Record<string, string | undefined> = { ...sp, ...o };
+    const pairs: [string, string][] = [];
+    for (const [k, v] of Object.entries(merged)) if (v) pairs.push([k, v]);
+    return '/recruits?' + new URLSearchParams(pairs).toString();
+  };
   return (
     <section className="band"><div className="wrap">
       <div><p className="sub">ESPN · Rivals/On3 · 247Sports · Industry composite</p><h1>Florida recruiting rankings</h1></div>
