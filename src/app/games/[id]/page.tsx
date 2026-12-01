@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { record } from '@/lib/names';
-import { SEASON } from '@/lib/queries';
+import { SEASON, upcomingSince } from '@/lib/queries';
 import { Watch } from '@/components/Watch';
 import { BoxTables } from '@/components/BoxTables';
 
@@ -30,11 +30,11 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <section className="hero band"><div className="wrap">
-        <p style={{ margin: 0, textAlign: 'center' }}>{fin ? 'FINAL' : 'UPCOMING'} · {g.round ?? 'Game'} · {when}</p>
+        <p style={{ margin: 0, textAlign: 'center' }}>{fin ? 'FINAL' : g.date < upcomingSince() ? 'NO SCORE REPORTED' : 'UPCOMING'} · {g.round ?? 'Game'} · {when}</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 12 }}>
           {side(g.away, g.awayScore, awayWon)}<div className="num" style={{ fontSize: 28 }}>at</div>{side(g.home, g.homeScore, homeWon)}
         </div>
-        <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} /></p>
+        {(fin ? !!g.streamUrl : g.date >= upcomingSince()) && <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} /></p>}
       </div></section>
       <section className="band"><div className="wrap grid2">
         {[g.away, g.home].map((t) => (
