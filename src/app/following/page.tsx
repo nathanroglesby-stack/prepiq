@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
-import { SEASON } from '@/lib/queries';
+import { SEASON, upcomingSince } from '@/lib/queries';
 import { record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
@@ -28,7 +28,8 @@ export default async function Following() {
       {!follows.length && <div className="card"><p>You&apos;re not following any teams yet. Open any team from <Link href="/teams">the rankings</Link> and tap <b>☆ Follow</b>.</p></div>}
       <div className="grid2">{follows.map(({ school: t }) => {
         const mine = games.filter((g) => g.homeId === t.id || g.awayId === t.id);
-        const next = mine.find((g) => g.status === 'SCHEDULED');
+        const since = upcomingSince();
+        const next = mine.find((g) => g.status === 'SCHEDULED' && g.date >= since);
         const last = [...mine].reverse().find((g) => g.status === 'FINAL');
         const line = (g: (typeof mine)[number]) => { const home = g.homeId === t.id; const opp = home ? g.away : g.home; return `${home ? 'vs' : 'at'} ${opp.name}`; };
         return (
