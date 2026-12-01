@@ -158,6 +158,7 @@ async function seedGames(idBySlug: Map<string, string>) {
     const homeId = idBySlug.get(g.h?.s), awayId = idBySlug.get(g.a?.s);
     if (!homeId || !awayId || !/^\d{4}-\d\d-\d\dT/.test(String(g.d))) continue;
     const date = etDate(g.d);
+    if (date < new Date('2026-07-01T00:00:00Z') || date > new Date('2027-02-01T00:00:00Z')) continue;
     const cur = curated.get([etDay(date), [g.h.s, g.a.s].sort().join('|')].join('|'));
     if (cur) usedCurated.add(cur);
     const final = g.hs != null && g.as != null;
@@ -176,7 +177,14 @@ async function seedGames(idBySlug: Map<string, string>) {
   // What the database had before, for stream links pasted in the admin and for notifications.
   const before = new Map((await prisma.game.findMany({ where: { source: 'seed' }, select: { id: true, status: true, streamUrl: true } })).map((x) => [x.id, x]));
   for (const r of rows) { const b = before.get(r.id); if (!r.streamUrl && b?.streamUrl) r.streamUrl = b.streamUrl; }
-  const ids = new Set<string>(); const uniq = rows.filter((r) => !ids.has(r.id) && ids.add(r.id));
+  // One row per matchup per day (MaxPreps sometimes lists a game twice); keep the one with a score.
+  rows.sort((a, b) => (a.status === 'FINAL' ? 0 : 1) - (b.status === 'FINAL' ? 0 : 1));
+  const dayKey = new Set<string>();
+  const ids = new Set<string>(); const uniq = rows.filter((r) => {
+    const k = `${etDay(r.date)}|${[r.homeId, r.awayId].sort().join('|')}`;
+    if (ids.has(r.id) || dayKey.has(k)) return false;
+    ids.add(r.id); dayKey.add(k); return true;
+  });
   await prisma.game.deleteMany({ where: { source: 'seed' } });
   for (let i = 0; i < uniq.length; i += 1000) await prisma.game.createMany({ data: uniq.slice(i, i + 1000) });
   console.log(`games: ${uniq.length} (${season.length} from schedules, ${missing.size} new opponent schools)`);
