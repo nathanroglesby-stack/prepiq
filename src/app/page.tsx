@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/db';
-import { SEASON, rankedTeams, splitRound } from '@/lib/queries';
+import { SEASON, rankedTeams, splitRound, upcomingSince } from '@/lib/queries';
 import { record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 
@@ -13,7 +13,7 @@ const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minut
 export default async function Home() {
   const withSeason = { include: { seasons: { where: { season: SEASON } } } };
   const [upcoming, recent, top] = await Promise.all([
-    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED' }, include: { home: withSeason, away: withSeason }, orderBy: [{ date: 'asc' }, { round: 'asc' }] }),
+    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED', date: { gte: upcomingSince() } }, include: { home: withSeason, away: withSeason }, orderBy: [{ date: 'asc' }, { round: 'asc' }] }),
     prisma.game.findMany({ where: { season: SEASON, status: 'FINAL' }, include: { home: true, away: true }, orderBy: [{ date: 'desc' }, { round: 'asc' }], take: 24 }),
     rankedTeams({ take: 10 }),
   ]);
