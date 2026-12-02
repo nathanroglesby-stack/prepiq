@@ -6,6 +6,7 @@ import { height, playerName, record, stars } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
 import { SponsorSpot } from '@/components/Sponsor';
+import { appearancesFor } from '@/lib/champions';
 import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
 import LiveRefresh from '@/components/LiveRefresh';
@@ -58,6 +59,22 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
   const pf = finals.reduce((a, g) => a + (g.homeId === school.id ? g.homeScore! : g.awayScore!), 0);
   const pa = finals.reduce((a, g) => a + (g.homeId === school.id ? g.awayScore! : g.homeScore!), 0);
   const withStats = school.players.filter((p) => p.stats.length);
+  const [news, allFinals, sameName] = await Promise.all([
+    prisma.announcement.findMany({ where: { schoolId: school.id }, orderBy: { createdAt: 'desc' }, take: 5 }),
+    prisma.game.findMany({ where: { status: 'FINAL', OR: [{ homeId: school.id }, { awayId: school.id }] }, include: { home: true, away: true } }),
+    prisma.school.count({ where: { sport: 'football', state: 'FL', name: school.name } }),
+  ]);
+  // State title history (football) only when the name is unique among Florida teams.
+  const titleGames: ReturnType<typeof appearancesFor> = school.sport === 'football' && sameName === 1 ? appearancesFor(school.name) : [];
+  const h2h = new Map<string, { slug: string; name: string; w: number; l: number; t: number }>();
+  for (const g of allFinals) {
+    const home = g.homeId === school.id; const opp = home ? g.away : g.home;
+    const us = home ? g.homeScore! : g.awayScore!, them = home ? g.awayScore! : g.homeScore!;
+    const r = h2h.get(opp.id) ?? { slug: opp.slug, name: opp.name, w: 0, l: 0, t: 0 };
+    if (us > them) r.w++; else if (us < them) r.l++; else r.t++;
+    h2h.set(opp.id, r);
+  }
+  const h2hRows = [...h2h.values()].sort((a, b) => b.w + b.l + b.t - (a.w + a.l + a.t) || a.name.localeCompare(b.name));
   const num = (j: string | null) => { const n = parseInt(j ?? ''); return Number.isNaN(n) ? 999 : n; };
   const roster = [...school.players].sort((a, b) => num(a.jersey) - num(b.jersey));
   const ranked = school.players.filter((p) => p.ratings.length).sort((a, b) => b.ratings[0].rating - a.ratings[0].rating);
@@ -68,7 +85,8 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         <h1>{school.name}{school.mascot ? ` ${school.mascot}` : ''}</h1>
         {anyLive && <LiveRefresh />}
         <SportMarker sport={school.sport} />
-        {!!siblings.length && <p className="sub" style={{ color: '#D9EADF', margin: 0 }}>Also: {siblings.map((x, i) => <span key={x.slug}>{i ? ' · ' : ''}<Link style={{ color: '#fff' }} href={`/teams/${x.slug}`}>{sportLabel(x.sport)}</Link></span>)}</p>}
+        {!!siblings.length && <p className="sub" style={{ color: '#D9EADF', margin: 0 }}>Also: {siblings.map((x, i) => <span key={x.slug}>{i ? ' · ' : ''}<Link style={{ color: '#fff' }} href={`/teams/${x.slug}`}>{sportLabel(x.sport)}</Link></span>)} · <Link style={{ color: '#fff' }} href={`/schools/${school.slug}`}>All sports at {school.name}</Link></p>}
+        {!!titleGames.filter((t) => t.winner.replace(/^The /, '') === school.name).length && <p style={{ margin: '4px 0' }}>🏆 State champions {titleGames.filter((t) => t.winner.replace(/^The /, '') === school.name).map((t) => `${t.year} (${t.cls})`).join(', ')}</p>}
         <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} />{scorer && <> <Link className="btn ghost" style={{ background: '#fff' }} href={`/coach?team=${school.slug}`}>✏️ Coach tools</Link></>}</p>
         <div className="kpis">{[
           ['Record', record(s)], [soccer ? 'PrepIQ rank' : 'State rank', s?.stateRank ? `No. ${s.stateRank}` : '—'],
@@ -77,6 +95,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         ].map(([k, v]) => <div key={k} style={{ background: '#ffffff1a', borderRadius: 12, padding: '12px 16px' }}><div style={{ fontSize: 13, color: '#D9EADF' }}>{k}</div><div className="num" style={{ fontSize: 28 }}>{v}</div></div>)}</div>
       </div></section>
       <section className="band"><div className="wrap"><SponsorSpot sport={school.sport} schoolIds={[school.id]} /></div></section>
+      {!!news.length && <section className="band"><div className="wrap"><div className="card"><h2>📣 Team news</h2>{news.map((n) => <div key={n.id} style={{ marginBottom: 12 }}><b>{n.title}</b> <span className="sub">· {n.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</span>{n.body && <p style={{ margin: '4px 0', whiteSpace: 'pre-line' }}>{n.body}</p>}</div>)}</div></div></section>}
       <section className="band"><div className="wrap grid2">
         <div className="card scroll"><h2>{soccer ? `${SEASON}-${String(SEASON + 1).slice(2)}` : SEASON} schedule</h2>
           {games.length ? <table><thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th>Round</th><th></th></tr></thead><tbody>
@@ -111,6 +130,10 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
           <thead><tr><th className="r">#</th><th>Player</th><th>Pos</th><th>Class</th>{!soccer && <><th>Ht</th><th className="r">Wt</th></>}</tr></thead>
           <tbody>{roster.map((p) => <tr key={p.id}><td className="r num">{p.jersey ?? ''}</td><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link></td><td>{p.position ?? ''}</td><td>{p.classYear ?? ''}</td>{!soccer && <><td>{height(p.heightIn)}</td><td className="r">{p.weightLb ?? ''}</td></>}</tr>)}</tbody>
         </table></div>
+      </div></section>}
+      {(!!h2hRows.length || !!titleGames.length) && <section className="band"><div className="wrap grid2">
+        {!!h2hRows.length && <div className="card scroll"><h2>Record vs opponents</h2><table><tbody>{h2hRows.map((r) => <tr key={r.slug}><td><Link href={`/teams/${r.slug}`}>{r.name}</Link></td><td className="r num">{r.w}-{r.l}{r.t ? `-${r.t}` : ''}</td></tr>)}</tbody></table><p className="sub">Every final PrepIQ has on file.</p></div>}
+        {!!titleGames.length && <div className="card"><h2>State championship games</h2><table><tbody>{titleGames.map((t) => <tr key={t.year + t.cls}><td className="sub">{t.year} · {t.cls}</td><td>{t.winner.replace(/^The /, '') === school.name ? <b>🏆 Won</b> : 'Lost'} {t.winner.replace(/^The /, '') === school.name ? `vs ${t.loser}` : `to ${t.winner}`}</td><td className="r num">{t.score}</td></tr>)}</tbody></table><p className="sub"><Link href="/champions">All state champions →</Link></p></div>}
       </div></section>}
     </>
   );
