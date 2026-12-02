@@ -9,6 +9,8 @@ import { soccerSport } from '@/lib/sport';
 import { Watch } from '@/components/Watch';
 import LiveRefresh from '@/components/LiveRefresh';
 import { SoccerTabs } from '@/components/SoccerTabs';
+import { TopPerformers } from '@/components/TopPerformers';
+import { SponsorSpot } from '@/components/Sponsor';
 
 export const revalidate = 60;
 const ET = 'America/New_York';
@@ -97,6 +99,8 @@ export default async function SoccerHome({ params }: { params: Promise<{ g: stri
           </div>
         </div>
       </div></section>
+      <TopPerformers sport={sport} />
+      <section className="band"><div className="wrap"><SponsorSpot sport={sport} /></div></section>
     </>
   );
 }
