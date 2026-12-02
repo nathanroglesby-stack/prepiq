@@ -5,6 +5,7 @@ import { rating } from '@/lib/queries';
 import { height, playerName, stars } from '@/lib/names';
 import { CommitTag, RatingCell } from '@/components/Rating';
 import { isSoccer, sportLabel } from '@/lib/sport';
+import { SportMarker } from '@/components/SportNav';
 
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
   const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
@@ -18,6 +19,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
     <>
       <section className="hero band"><div className="wrap">
         <p style={{ margin: 0 }}>{p.school ? <Link href={`/teams/${p.school.slug}`}>{p.school.name} {sportLabel(p.school.sport).toLowerCase()}</Link> : p.schoolName}{p.jersey ? ` · #${p.jersey}` : ''} · {p.position} · Class of {p.classYear}</p>
+        <SportMarker sport={p.school?.sport ?? p.sport} />
         <h1>{playerName(p)}</h1>
         <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : ''].filter(Boolean).join(' · ')}</p>
         {(!soccer || p.commitment || p.ratings.length > 0) && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
