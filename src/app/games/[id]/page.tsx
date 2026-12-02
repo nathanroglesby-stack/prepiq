@@ -6,6 +6,7 @@ import { SEASON, upcomingSince } from '@/lib/queries';
 import { Watch } from '@/components/Watch';
 import { BoxTables } from '@/components/BoxTables';
 import LiveRefresh from '@/components/LiveRefresh';
+import { SportMarker } from '@/components/SportNav';
 import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
 import { isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
@@ -50,6 +51,7 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         {(g.status === 'FINAL' ? !!g.streamUrl : live || g.date >= upcomingSince()) && <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={live ? 'SCHEDULED' : g.status} /></p>}
         {scorer && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><Link className="btn" href={`/games/${g.id}/live`}>📋 Keep score from the sideline</Link></p>}
         {live && <LiveRefresh />}
+        <SportMarker sport={g.sport} />
       </div></section>
       {!!events.length && <section className="band"><div className="wrap"><div className="card"><h2>Scoring summary</h2><table><tbody>
         {events.filter((e) => e.type !== 'KICKOFF').map((e) => <tr key={e.id}><td className="sub" style={{ width: 50 }}>{periodLabel(e.quarter, g.sport)}</td><td>{e.type === 'SCORE' ? <b>{e.label}</b> : <i>{e.label}</i>}</td><td className="r num">{g.away.name} {e.awayScore} – {g.home.name} {e.homeScore}</td></tr>)}
