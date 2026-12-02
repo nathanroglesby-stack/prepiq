@@ -3,8 +3,10 @@ import { prisma } from '@/lib/db';
 import { SEASON, rankedTeams, splitRound, upcomingSince } from '@/lib/queries';
 import { record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
+import LiveRefresh from '@/components/LiveRefresh';
+import { periodLabel } from '@/lib/live';
 
-export const revalidate = 300;
+export const revalidate = 60;
 
 const ET = 'America/New_York';
 const dayKey = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: ET });
@@ -12,7 +14,8 @@ const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minut
 
 export default async function Home() {
   const withSeason = { include: { seasons: { where: { season: SEASON } } } };
-  const [upcoming, recent, top] = await Promise.all([
+  const [liveNow, upcoming, recent, top] = await Promise.all([
+    prisma.game.findMany({ where: { status: 'LIVE' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
     prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED', date: { gte: upcomingSince() } }, include: { home: withSeason, away: withSeason }, orderBy: [{ date: 'asc' }, { round: 'asc' }] }),
     prisma.game.findMany({ where: { season: SEASON, status: 'FINAL' }, include: { home: true, away: true }, orderBy: [{ date: 'desc' }, { round: 'asc' }], take: 24 }),
     rankedTeams({ take: 10 }),
@@ -44,6 +47,17 @@ export default async function Home() {
           </>)}
         </div>
       </div></section>
+      {!!liveNow.length && <section className="band"><div className="wrap">
+        <LiveRefresh />
+        <div className="card" style={{ borderTop: '6px solid #C8102E' }}><h2><span style={{ color: '#C8102E' }}>●</span> Live now ({liveNow.length})</h2>
+          <div className="grid2">{liveNow.map((g) => (
+            <Link key={g.id} href={`/games/${g.id}`} style={{ display: 'block', border: '1px solid var(--line)', borderRadius: 12, padding: 12, textDecoration: 'none', color: 'inherit' }}>
+              <div className="sub" style={{ color: '#C8102E', fontWeight: 800 }}>LIVE · {periodLabel(g.quarter)} · {g.round ?? 'Game'}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 20, fontWeight: 700 }}><span>{g.away.name}</span><span className="num">{g.awayScore}</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 20, fontWeight: 700 }}><span>{g.home.name}</span><span className="num">{g.homeScore}</span></div>
+            </Link>))}</div>
+        </div>
+      </div></section>}
       <section className="band"><div className="wrap">
         <div className="card"><h2>Coming up in Florida ({upcoming.length} games)</h2>
           {upcoming.length ? [...days].map(([day, gs]) => (
