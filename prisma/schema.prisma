@@ -23,6 +23,7 @@ enum Association {
 
 enum GameStatus {
   SCHEDULED
+  LIVE
   FINAL
 }
 
@@ -102,6 +103,8 @@ model Game {
   overtime   Boolean     @default(false)
   venue      String?
   streamUrl  String?     // NFHS Network (or other) link to watch the game
+  quarter    Int?        // live games: 1-4, 5+ = overtime
+  liveUpdatedAt DateTime? // set when a scorekeeper updates the game from the sideline
   source     String      @default("manual")
   submission ScoreSubmission?
   playerStats PlayerGameStat[]
@@ -282,4 +285,23 @@ model PushSubscription {
   p256dh    String
   auth      String
   createdAt DateTime @default(now())
+}
+
+/// Sideline scoring log for a live game (kickoff, each score, quarter breaks, final).
+/// Not a foreign key on purpose: the seed rebuilds game rows each deploy and this log must survive.
+model GameEvent {
+  id        String   @id @default(cuid())
+  gameId    String
+  type      String   // KICKOFF | SCORE | PERIOD | FINAL
+  kind      String?  // TD | PAT | TWO | FG | SAFETY (for SCORE)
+  schoolId  String?  // team that scored
+  points    Int      @default(0)
+  homeScore Int
+  awayScore Int
+  quarter   Int
+  label     String
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([gameId, createdAt])
 }

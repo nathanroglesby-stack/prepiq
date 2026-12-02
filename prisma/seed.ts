@@ -142,7 +142,8 @@ const etDay = (d: Date) => new Date(d.getTime() - 5 * 3600_000).toISOString().sl
 async function seedGames(idBySlug: Map<string, string>) {
   const season = readParts('season').filter((x: any) => x.kind === 'game');
   type Row = { id: string; season: number; date: Date; homeId: string; awayId: string; homeScore: number | null; awayScore: number | null;
-    status: GameStatus; round: string | null; overtime: boolean; venue: string | null; streamUrl: string | null; source: string };
+    status: GameStatus; round: string | null; overtime: boolean; venue: string | null; streamUrl: string | null; source: string;
+    quarter?: number | null; liveUpdatedAt?: Date | null };
   const rows: Row[] = [];
   // Opponents we don't have yet (out-of-state, unranked) become minimal school rows.
   const missing = new Map<string, any>();
@@ -175,8 +176,16 @@ async function seedGames(idBySlug: Map<string, string>) {
       venue: g.venue ?? null, streamUrl: g.streamUrl ?? null, source: 'seed' });
   }
   // What the database had before, for stream links pasted in the admin and for notifications.
-  const before = new Map((await prisma.game.findMany({ where: { source: 'seed' }, select: { id: true, status: true, streamUrl: true } })).map((x) => [x.id, x]));
-  for (const r of rows) { const b = before.get(r.id); if (!r.streamUrl && b?.streamUrl) r.streamUrl = b.streamUrl; }
+  const before = new Map((await prisma.game.findMany({ where: { source: 'seed' }, select: { id: true, status: true, streamUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
+  for (const r of rows) {
+    const b = before.get(r.id);
+    if (!r.streamUrl && b?.streamUrl) r.streamUrl = b.streamUrl;
+    // Keep sideline (live) scoring: it is newer than the weekly snapshot unless MaxPreps already has the final.
+    if (b?.liveUpdatedAt) {
+      r.liveUpdatedAt = b.liveUpdatedAt;
+      if (r.status !== 'FINAL') Object.assign(r, { status: b.status, homeScore: b.homeScore, awayScore: b.awayScore, quarter: b.quarter, overtime: b.overtime });
+    }
+  }
   // One row per matchup per day (MaxPreps sometimes lists a game twice); keep the one with a score.
   rows.sort((a, b) => (a.status === 'FINAL' ? 0 : 1) - (b.status === 'FINAL' ? 0 : 1));
   const dayKey = new Set<string>();
