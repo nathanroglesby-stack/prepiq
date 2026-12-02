@@ -10,6 +10,10 @@ import { SportMarker } from '@/components/SportNav';
 import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
 import { isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
+import { gamePreview, ET } from '@/lib/extras';
+import { ShareButton } from '@/components/ShareButton';
+import { SoccerBox } from '@/components/SoccerBox';
+import { SponsorSpot } from '@/components/Sponsor';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,10 +30,18 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
   });
   if (!g) notFound();
   const session = await auth();
-  const [events, scorer] = await Promise.all([
+  const [events, scorer, preview] = await Promise.all([
     prisma.gameEvent.findMany({ where: { gameId: g.id }, orderBy: { createdAt: 'asc' } }),
     canScore(session?.user?.id, g),
+    gamePreview(g),
   ]);
+  const coachOf = session?.user?.role === 'COACH' && (session.user.schoolId === g.homeId || session.user.schoolId === g.awayId);
+  const short = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: ET });
+  const form = (id: string, list: typeof preview.home) => list.map((x) => {
+    const us = x.homeId === id ? x.homeScore! : x.awayScore!, them = x.homeId === id ? x.awayScore! : x.homeScore!;
+    const opp = x.homeId === id ? x.away : x.home;
+    return { id: x.id, res: us > them ? 'W' : us < them ? 'L' : 'T', score: `${us}–${them}`, opp: opp.name, at: x.homeId === id ? 'vs' : 'at', date: short(x.date) };
+  });
   const live = g.status === 'LIVE';
   const soccer = isSoccer(g.sport);
   const fin = g.status === 'FINAL' || g.status === 'LIVE';
@@ -50,13 +62,31 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         </div>
         {(g.status === 'FINAL' ? !!g.streamUrl : live || g.date >= upcomingSince()) && <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={live ? 'SCHEDULED' : g.status} /></p>}
         {scorer && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><Link className="btn" href={`/games/${g.id}/live`}>📋 Keep score from the sideline</Link></p>}
+        {coachOf && <p style={{ textAlign: 'center' }}><Link className="btn ghost" style={{ background: '#fff' }} href={`/coach?game=${g.id}`}>✏️ Enter final score and box score</Link></p>}
+        <p style={{ textAlign: 'center' }}><ShareButton title={`${g.away.name} at ${g.home.name}`} path={`/games/${g.id}`} imagePath={`/games/${g.id}/opengraph-image`} /></p>
         {live && <LiveRefresh />}
         <SportMarker sport={g.sport} />
       </div></section>
       {!!events.length && <section className="band"><div className="wrap"><div className="card"><h2>Scoring summary</h2><table><tbody>
         {events.filter((e) => e.type !== 'KICKOFF').map((e) => <tr key={e.id}><td className="sub" style={{ width: 50 }}>{periodLabel(e.quarter, g.sport)}</td><td>{e.type === 'SCORE' ? <b>{e.label}</b> : <i>{e.label}</i>}</td><td className="r num">{g.away.name} {e.awayScore} – {g.home.name} {e.homeScore}</td></tr>)}
       </tbody></table><p className="sub">Kept live from the sideline by the team&apos;s scorekeeper.</p></div></div></section>}
-      {soccer && !events.length && <section className="band"><div className="wrap"><div className="card"><p className="sub" style={{ margin: 0 }}>Goal scorers show here when the match is scored live from the sideline on PrepIQ. Season goal and assist totals are on each team page.</p></div></div></section>}
+      <section className="band"><div className="wrap"><SponsorSpot sport={g.sport} schoolIds={[g.homeId, g.awayId]} /></div></section>
+      <section className="band"><div className="wrap">
+        <div className="card"><h2>{g.status === 'FINAL' ? 'Matchup' : 'Preview'}</h2>
+          <div className="grid2">{([[g.away, preview.away], [g.home, preview.home]] as const).map(([t, list]) => (
+            <div key={t.id}><h3 style={{ marginBottom: 2 }}><Link href={`/teams/${t.slug}`}>{t.name}</Link></h3>
+              <p className="sub" style={{ marginTop: 0 }}>{record(t.seasons[0])}{t.seasons[0]?.stateRank ? ` · ${soccer ? 'PrepIQ' : 'state'} rank No. ${t.seasons[0].stateRank}` : ''}{t.classification ? ` · ${t.classification}` : ''}{t.seasons[0]?.districtRecord ? ` · district ${t.seasons[0].districtRecord}` : ''}</p>
+              <table><tbody>{form(t.id, list).map((r) => <tr key={r.id}><td className="sub" style={{ width: 70 }}>{r.date}</td><td><b style={{ color: r.res === 'W' ? '#1B7F3B' : r.res === 'L' ? '#C8102E' : undefined }}>{r.res}</b> {r.score}</td><td><Link href={`/games/${r.id}`}>{r.at} {r.opp}</Link></td></tr>)}</tbody></table>
+              {!list.length && <p className="sub">No earlier results this season.</p>}
+            </div>))}</div>
+          <h3>Head to head</h3>
+          {preview.h2h.length ? <table><tbody>{preview.h2h.map((x) => <tr key={x.id}><td className="sub" style={{ width: 70 }}>{short(x.date)}</td><td><Link href={`/games/${x.id}`}>{x.away.name} {x.awayScore}, {x.home.name} {x.homeScore}</Link></td><td className="sub">{x.round}</td></tr>)}</tbody></table> : <p className="sub">These teams haven&apos;t met in the games PrepIQ has on file.</p>}
+        </div>
+      </div></section>
+      {soccer && g.playerStats.length > 0 && <section className="band"><div className="wrap grid2">
+        {[g.away, g.home].map((t) => <div className="card" key={t.id}><h2>{t.name} box score</h2><SoccerBox lines={g.playerStats.filter((l) => l.schoolId === t.id)} /></div>)}
+      </div></section>}
+      {soccer && !events.length && !g.playerStats.length && <section className="band"><div className="wrap"><div className="card"><p className="sub" style={{ margin: 0 }}>Goal scorers show here when the match is scored live from the sideline on PrepIQ. Season goal and assist totals are on each team page.</p></div></div></section>}
       {!soccer && <section className="band"><div className="wrap grid2">
         {[g.away, g.home].map((t) => (
           <div className="card" key={t.id}><h2>{t.name} box score</h2>
