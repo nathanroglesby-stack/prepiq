@@ -15,7 +15,7 @@ async function load(gameId: string) {
 type G = Awaited<ReturnType<typeof load>>['game'];
 
 function refresh(g: G) {
-  revalidatePath('/'); revalidatePath(`/games/${g.id}`); revalidatePath(`/games/${g.id}/live`);
+  revalidatePath('/'); revalidatePath('/football'); revalidatePath(`/games/${g.id}`); revalidatePath(`/games/${g.id}/live`);
   revalidatePath(`/teams/${g.home.slug}`); revalidatePath(`/teams/${g.away.slug}`); revalidatePath('/playoffs'); revalidatePath('/soccer/boys'); revalidatePath('/soccer/girls');
 }
 const line = (g: G, hs: number, as: number) => `${g.away.name} ${as}, ${g.home.name} ${hs}`;
