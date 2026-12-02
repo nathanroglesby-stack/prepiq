@@ -9,8 +9,8 @@ const body = Barlow({ subsets: ['latin'], weight: ['400', '500', '600', '700'], 
 const display = Barlow_Condensed({ subsets: ['latin'], weight: ['600', '700', '800'], variable: '--font-display' });
 
 export const metadata: Metadata = {
-  title: { default: 'PrepIQ – Florida High School Football', template: '%s · PrepIQ' },
-  description: 'Scores, rankings, playoffs, teams and recruiting for Florida high school football.',
+  title: { default: 'PrepIQ – Florida High School Football & Soccer', template: '%s · PrepIQ' },
+  description: 'Scores, rankings, playoffs, teams and recruiting for Florida high school football and boys and girls soccer.',
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -35,9 +35,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {session ? <Link href="/account">Account</Link> : <Link href="/login">Sign in</Link>}
           </nav>
         </header>
+        <nav className="sportbar" aria-label="Sport">
+          <Link href="/">🏈 Football</Link>
+          <Link href="/soccer/boys">⚽ Boys soccer</Link>
+          <Link href="/soccer/girls">⚽ Girls soccer</Link>
+        </nav>
         <main>{children}</main>
         <footer className="band"><div className="wrap">
-          PrepIQ · Florida high school football. Player names show as first initial and last name unless a player or parent has claimed the profile. <Link href="/about">About our data</Link>
+          PrepIQ · Florida high school football and soccer. Player names show as first initial and last name unless a player or parent has claimed the profile. <Link href="/about">About our data</Link>
         </div></footer>
       </body>
     </html>

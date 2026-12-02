@@ -15,9 +15,9 @@ const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minut
 export default async function Home() {
   const withSeason = { include: { seasons: { where: { season: SEASON } } } };
   const [liveNow, upcoming, recent, top] = await Promise.all([
-    prisma.game.findMany({ where: { status: 'LIVE' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
-    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED', date: { gte: upcomingSince() } }, include: { home: withSeason, away: withSeason }, orderBy: [{ date: 'asc' }, { round: 'asc' }] }),
-    prisma.game.findMany({ where: { season: SEASON, status: 'FINAL' }, include: { home: true, away: true }, orderBy: [{ date: 'desc' }, { round: 'asc' }], take: 24 }),
+    prisma.game.findMany({ where: { status: 'LIVE', sport: 'football' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
+    prisma.game.findMany({ where: { sport: 'football', season: SEASON, status: 'SCHEDULED', date: { gte: upcomingSince() } }, include: { home: withSeason, away: withSeason }, orderBy: [{ date: 'asc' }, { round: 'asc' }] }),
+    prisma.game.findMany({ where: { sport: 'football', season: SEASON, status: 'FINAL' }, include: { home: true, away: true }, orderBy: [{ date: 'desc' }, { round: 'asc' }], take: 24 }),
     rankedTeams({ take: 10 }),
   ]);
   // Feature the upcoming game between the two best-ranked teams.
