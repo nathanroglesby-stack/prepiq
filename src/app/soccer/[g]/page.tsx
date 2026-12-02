@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { SEASON, rankedTeams, topScorers, upcomingSince } from '@/lib/queries';
-import { playerName } from '@/lib/names';
+import { playerName, stars } from '@/lib/names';
 import { record } from '@/lib/names';
 import { periodLabel } from '@/lib/live';
 import { soccerSport } from '@/lib/sport';
@@ -26,13 +26,14 @@ export default async function SoccerHome({ params }: { params: Promise<{ g: stri
   if (!sport) notFound();
   const withSeason = { include: { seasons: { where: { season: SEASON } } } };
   const weekOut = new Date(Date.now() + 7 * 86400_000);
-  const [liveNow, upcoming, recent, top, playoff, scorers] = await Promise.all([
+  const [liveNow, upcoming, recent, top, playoff, scorers, recs] = await Promise.all([
     prisma.game.findMany({ where: { sport, status: 'LIVE' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
     prisma.game.findMany({ where: { sport, status: 'SCHEDULED', date: { gte: upcomingSince(), lte: weekOut } }, include: { home: withSeason, away: withSeason }, orderBy: { date: 'asc' } }),
     prisma.game.findMany({ where: { sport, status: 'FINAL' }, include: { home: true, away: true }, orderBy: { date: 'desc' }, take: 40 }),
     rankedTeams({ sport, take: 25 }),
     prisma.game.count({ where: { sport, NOT: { round: 'Regular season' } } }),
     topScorers(sport, 15),
+    prisma.player.findMany({ where: { sport, ratings: { some: { service: 'TOPDRAWER', stars: { gte: 4 } } } }, include: { school: true, ratings: { where: { service: 'TOPDRAWER' } } }, take: 10 }),
   ]);
   const rankOf = (x: (typeof upcoming)[number]) => (x.home.seasons[0]?.stateRank ?? 999) + (x.away.seasons[0]?.stateRank ?? 999);
   const days = new Map<string, typeof upcoming>();
@@ -82,6 +83,9 @@ export default async function SoccerHome({ params }: { params: Promise<{ g: stri
             <p><Link href={`/soccer/${g}/teams`}>All {top.total} teams →</Link></p>
             <p className="sub">PrepIQ rank comes from results this season: goal margin (capped at 5) adjusted for strength of schedule.</p>
           </div>
+          {!!recs.length && <div className="card"><h2>Top recruits</h2><table><tbody>{recs.map((p) => (
+            <tr key={p.id}><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.position} · {p.school?.name ?? p.schoolName} · {p.classYear}</div></td><td className="r"><span className="stars">{stars(p.ratings[0]?.stars)}</span><div className="sub">{p.commitment ?? 'Uncommitted'}</div></td></tr>
+          ))}</tbody></table><p><Link href={`/soccer/${g}/recruits`}>All {g} soccer recruits →</Link></p></div>}
           <div className="card scroll"><h2>Top scorers</h2><table>
             <thead><tr><th>#</th><th>Player</th><th className="r">G</th><th className="r">A</th><th className="r">GP</th></tr></thead>
             <tbody>{scorers.map((s, i) => <tr key={s.id}><td className="num">{i + 1}</td><td><Link href={`/players/${s.playerId}`}><b>{playerName(s.player)}</b></Link><div className="sub">{s.player.school ? <Link href={`/teams/${s.player.school.slug}`}>{s.player.school.name}</Link> : ''}{s.player.position ? ` · ${s.player.position}` : ''}</div></td><td className="r"><b>{s.goals}</b></td><td className="r">{s.assists}</td><td className="r">{s.games}</td></tr>)}</tbody>
