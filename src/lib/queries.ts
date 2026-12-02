@@ -68,9 +68,11 @@ export const rating = (p: { ratings: { service: RatingService; rating: number; s
 
 /** Soccer goal leaders for a sport (season stats from the team stat books). */
 export async function topScorers(sport: string, take = 10) {
-  return prisma.playerSeasonStat.findMany({
-    where: { season: SEASON, goals: { gt: 0 }, player: { school: { sport } } },
+  const rows = await prisma.playerSeasonStat.findMany({
+    where: { season: SEASON, goals: { gt: 0 }, games: { gt: 0 }, player: { school: { sport } } },
     include: { player: { include: { school: true } } },
-    orderBy: [{ goals: 'desc' }, { assists: 'desc' }], take,
+    orderBy: [{ goals: 'desc' }, { assists: 'desc' }], take: 400,
   });
+  // Some teams key in impossible totals (e.g. 80 goals in 5 games); leave those out of leaderboards.
+  return rows.filter((r) => r.goals <= r.games * 4 && r.assists <= r.games * 4).slice(0, take);
 }
