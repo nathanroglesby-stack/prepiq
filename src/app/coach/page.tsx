@@ -7,7 +7,7 @@ import { playerName } from '@/lib/names';
 import { ET } from '@/lib/extras';
 import { isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
-import { addGame, addPlayer, deleteGame, saveBox, saveFinal, updatePlayer } from './actions';
+import { addGame, addPlayer, deleteAnnouncement, deleteGame, postAnnouncement, saveBox, saveFinal, setTicket, updatePlayer } from './actions';
 
 export const metadata = { title: 'Coach tools' };
 export const dynamic = 'force-dynamic';
@@ -35,6 +35,7 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
   }
   const school = await prisma.school.findUniqueOrThrow({ where: { id: schoolId }, include: { players: { orderBy: [{ lastName: 'asc' }] } } });
   const soccer = isSoccer(school.sport);
+  const news = await prisma.announcement.findMany({ where: { schoolId: school.id }, orderBy: { createdAt: 'desc' }, take: 10 });
   const [games, opponents] = await Promise.all([
     prisma.game.findMany({ where: { season: SEASON, OR: [{ homeId: school.id }, { awayId: school.id }] }, include: { home: true, away: true }, orderBy: { date: 'asc' } }),
     prisma.school.findMany({ where: { sport: school.sport, NOT: { id: school.id } }, select: { id: true, name: true, city: true, state: true }, orderBy: { name: 'asc' } }),
@@ -75,11 +76,23 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
         </> : <p className="sub">No games played yet this season.</p>}
       </div>
 
+      <div className="card"><h2>Team news</h2>
+        <p className="sub">Posts show on your team page and send an alert to everyone who follows the team.</p>
+        <form action={postAnnouncement} className="form" style={{ display: 'grid', gap: 8, maxWidth: 640 }}>
+          {hidden}
+          <label>Headline<input name="title" maxLength={120} required placeholder="Friday's game moved to 6 PM" /></label>
+          <label>Details<textarea name="body" rows={3} maxLength={2000} /></label>
+          <button className="btn">Post and notify followers</button>
+        </form>
+        {!!news.length && <table style={{ marginTop: 12 }}><tbody>{news.map((n) => <tr key={n.id}><td><b>{n.title}</b><div className="sub">{n.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ET })}</div></td><td className="r"><form action={deleteAnnouncement}>{hidden}<input type="hidden" name="id" value={n.id} /><button className="btn ghost">Delete</button></form></td></tr>)}</tbody></table>}
+      </div>
+
       <div className="card scroll"><h2>Schedule</h2>
         <table><tbody>{games.map((g) => <tr key={g.id}>
           <td className="sub" style={{ whiteSpace: 'nowrap' }}>{when(g.date)}</td>
           <td><Link href={`/games/${g.id}`}>{g.homeId === school.id ? 'vs' : 'at'} {(g.homeId === school.id ? g.away : g.home).name}</Link>{g.status === 'FINAL' ? <span className="sub"> · {g.homeId === school.id ? g.homeScore : g.awayScore}–{g.homeId === school.id ? g.awayScore : g.homeScore}</span> : null}</td>
           <td className="sub">{g.round}{g.source === 'coach' ? ' · added by you' : ''}</td>
+          <td>{g.status !== 'FINAL' && g.date.getTime() > Date.now() - 6 * 3600_000 && <form action={setTicket} style={{ display: 'flex', gap: 4 }}>{hidden}<input type="hidden" name="gameId" value={g.id} /><input name="ticketUrl" defaultValue={g.ticketUrl ?? ''} placeholder="Ticket link (GoFan…)" style={{ width: 180 }} /><button className="btn ghost">Save</button></form>}</td>
           <td className="r">{g.source === 'coach' && <form action={deleteGame}>{hidden}<input type="hidden" name="gameId" value={g.id} /><button className="btn ghost">Remove</button></form>}</td>
         </tr>)}</tbody></table>
         <h3>Add a game</h3>

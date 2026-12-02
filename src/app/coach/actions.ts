@@ -112,3 +112,30 @@ export async function saveBox(form: FormData) {
   }
   refresh(school.slug, g.id);
 }
+
+export async function postAnnouncement(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school, user } = await manager(schoolId);
+  const title = String(form.get('title') ?? '').trim().slice(0, 120), body = String(form.get('body') ?? '').trim().slice(0, 2000);
+  if (!title) return;
+  await prisma.announcement.create({ data: { schoolId, userId: user.id, title, body } });
+  await notifyFollowers(prisma, [schoolId], { title: `${school.name}: ${title}`, body: body.slice(0, 120), url: `/teams/${school.slug}` });
+  refresh(school.slug);
+}
+
+export async function deleteAnnouncement(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school } = await manager(schoolId);
+  await prisma.announcement.deleteMany({ where: { id: String(form.get('id')), schoolId } });
+  refresh(school.slug);
+}
+
+export async function setTicket(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school } = await manager(schoolId);
+  const g = await prisma.game.findUnique({ where: { id: String(form.get('gameId')) } });
+  if (!g || (g.homeId !== schoolId && g.awayId !== schoolId)) return;
+  const raw = String(form.get('ticketUrl') ?? '').trim();
+  await prisma.game.update({ where: { id: g.id }, data: { ticketUrl: /^https:\/\//.test(raw) ? raw : null } });
+  refresh(school.slug, g.id);
+}
