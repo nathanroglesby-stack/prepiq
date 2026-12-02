@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { rating } from '@/lib/queries';
-import { height, playerName } from '@/lib/names';
+import { height, playerName, stars } from '@/lib/names';
 import { CommitTag, RatingCell } from '@/components/Rating';
 import { isSoccer, sportLabel } from '@/lib/sport';
 
@@ -10,7 +10,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
   if (!p) notFound();
   const ind = rating(p, 'INDUSTRY');
-  const soccer = isSoccer(p.school?.sport);
+  const soccer = isSoccer(p.school?.sport ?? p.sport);
   const goals = soccer ? await prisma.gameEvent.findMany({ where: { playerId: p.id }, orderBy: { createdAt: 'asc' } }) : [];
   const goalGames = goals.length ? await prisma.game.findMany({ where: { id: { in: [...new Set(goals.map((e) => e.gameId))] } }, include: { home: true, away: true } }) : [];
   const log = [...p.gameStats].sort((a, b) => a.game.date.getTime() - b.game.date.getTime());
@@ -20,9 +20,14 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         <p style={{ margin: 0 }}>{p.school ? <Link href={`/teams/${p.school.slug}`}>{p.school.name} {sportLabel(p.school.sport).toLowerCase()}</Link> : p.schoolName}{p.jersey ? ` · #${p.jersey}` : ''} · {p.position} · Class of {p.classYear}</p>
         <h1>{playerName(p)}</h1>
         <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : ''].filter(Boolean).join(' · ')}</p>
-        {!soccer && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
+        {(!soccer || p.commitment || p.ratings.length > 0) && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
       </div></section>
       <section className="band"><div className="wrap grid2">
+        {soccer && rating(p, 'TOPDRAWER') && <div className="card"><h2>Recruiting</h2><table><tbody>
+          <tr><td>TopDrawerSoccer</td><td className="r">{rating(p, 'TOPDRAWER')!.stars ? <><span className="stars">{stars(rating(p, 'TOPDRAWER')!.stars)}</span><div className="sub">{rating(p, 'TOPDRAWER')!.stars}-star{rating(p, 'TOPDRAWER')!.stateRank ? ` · FL No. ${rating(p, 'TOPDRAWER')!.stateRank} in the class of ${p.classYear}` : ''}</div></> : <span className="sub">Not rated</span>}</td></tr>
+          <tr><td>College commitment</td><td className="r">{p.commitment ?? <span className="sub">Uncommitted</span>}</td></tr>
+          {!p.school && p.schoolName && <tr><td>School / club</td><td className="r">{p.schoolName}</td></tr>}
+        </tbody></table></div>}
         {!soccer && <div className="card"><h2>Recruiting ratings</h2><table><tbody>
           <tr><td>ESPN</td><td className="r"><RatingCell r={rating(p, 'ESPN')} /></td></tr>
           <tr><td>Rivals / On3</td><td className="r"><RatingCell r={rating(p, 'RIVALS_ON3')} /></td></tr>
