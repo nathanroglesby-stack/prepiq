@@ -58,3 +58,7 @@ footer{background:var(--turf2);color:#CFE2D5;font-size:14px}
 .sportbar { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 20px; background: #0B3D2A; border-bottom: 1px solid #ffffff22; }
 .sportbar a { color: #D9EADF; text-decoration: none; font-weight: 700; padding: 6px 12px; border-radius: 999px; font-size: 15px; }
 .sportbar a:hover { background: #ffffff1a; color: #fff; }
+
+.nav a[aria-current=page]{background:#ffffff22;color:#fff}
+.sportlabel{flex:none;align-self:center;padding:6px 12px;margin-right:6px;border-radius:999px;background:var(--orange);color:#fff !important;font-weight:800 !important}
+.sportbar a[aria-current=page]{background:#fff;color:#0B3D2A}
