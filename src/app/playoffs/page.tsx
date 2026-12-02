@@ -21,7 +21,7 @@ const fmtFinal = (s: string) => {
 
 export default async function Playoffs({ searchParams }: { searchParams: Promise<{ division?: string }> }) {
   const { division: pick } = await searchParams;
-  const games = (await prisma.game.findMany({ where: { season: SEASON }, include: { home: true, away: true }, orderBy: [{ date: 'asc' }] }))
+  const games = (await prisma.game.findMany({ where: { season: SEASON, sport: 'football' }, include: { home: true, away: true }, orderBy: [{ date: 'asc' }] }))
     .filter((g) => g.round && PLAYOFF_ROUNDS.test(g.round))
     .map((g) => ({ ...g, ...splitRound(g.round) }));
   const present = DIVISIONS.filter((d) => games.some((g) => g.division === d));
