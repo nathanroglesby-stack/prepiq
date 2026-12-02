@@ -65,3 +65,12 @@ export async function recruits(opts: { cls?: number; q?: string; sort?: RatingSe
 
 export const rating = (p: { ratings: { service: RatingService; rating: number; stars: number | null; stateRank: number | null; natRank: number | null }[] }, s: RatingService) =>
   p.ratings.find((r) => r.service === s) ?? null;
+
+/** Soccer goal leaders for a sport (season stats from the team stat books). */
+export async function topScorers(sport: string, take = 10) {
+  return prisma.playerSeasonStat.findMany({
+    where: { season: SEASON, goals: { gt: 0 }, player: { school: { sport } } },
+    include: { player: { include: { school: true } } },
+    orderBy: [{ goals: 'desc' }, { assists: 'desc' }], take,
+  });
+}
