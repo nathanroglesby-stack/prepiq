@@ -21,6 +21,8 @@ type SeedPlayer = {
 };
 
 async function main() {
+  // Coach-entered box scores live on games the seed rebuilds; save them and put them back at the end.
+  const coachStats = await prisma.playerGameStat.findMany({ where: { source: 'coach' } });
   const idBySlug = new Map<string, string>();
   for (const s of schools as SeedSchool[]) {
     const data = {
@@ -74,6 +76,13 @@ async function main() {
   await seedRosters(idBySlug);
   await seedBoxScores(idBySlug);
   await seedSoccer();
+  if (coachStats.length) {
+    const games = new Set((await prisma.game.findMany({ where: { id: { in: [...new Set(coachStats.map((x) => x.gameId))] } }, select: { id: true } })).map((x) => x.id));
+    const keep = coachStats.filter((x) => games.has(x.gameId)).map(({ id, ...rest }) => rest);
+    await prisma.playerGameStat.deleteMany({ where: { source: 'coach' } });
+    if (keep.length) await prisma.playerGameStat.createMany({ data: keep, skipDuplicates: true });
+    console.log(`coach box scores kept: ${keep.length}`);
+  }
 }
 
 /* Full team rosters and season stats (data/rosters/*.json).
@@ -232,7 +241,7 @@ async function seedBoxScores(idBySlug: Map<string, string>) {
       rows.push({ playerId: id, gameId: b.g, schoolId, passComp, passAtt, passYds, passTd, passInt, rushAtt, rushYds, rushTd, rec, recYds, recTd, tackles, sacks, ints, tfl });
     }
   }
-  await prisma.playerGameStat.deleteMany({});
+  await prisma.playerGameStat.deleteMany({ where: { source: 'seed' } });
   for (let i = 0; i < rows.length; i += 1000) await prisma.playerGameStat.createMany({ data: rows.slice(i, i + 1000), skipDuplicates: true });
   console.log(`box scores: ${rows.length} player-game lines (${skipped} unmatched)`);
 }
@@ -286,6 +295,22 @@ async function seedSoccer() {
     const fin = g.hs != null && g.as != null;
     rows.push({ id: g.id, sport: g.sp, season: SEASON, date, homeId, awayId, homeScore: fin ? g.hs : null, awayScore: fin ? g.as : null,
       status: fin ? 'FINAL' : 'SCHEDULED', round: 'Regular season', overtime: false, streamUrl: null, source: 'seed-soccer' });
+  }
+  // Playoff rounds (data/soccer-rounds.json): [gameId, round] or [sport, 'YYYY-MM-DD', homeName, awayName, round],
+  // round like "7A Regional Quarterfinal" or "4A District 9 Semifinal". Filled from FHSAA brackets when they post.
+  const roundsFile = join(__dirname, '../data/soccer-rounds.json');
+  if (existsSync(roundsFile)) {
+    const rounds = JSON.parse(readFileSync(roundsFile, 'utf8')) as string[][];
+    const names = new Map((await prisma.school.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => [r.homeId, r.awayId]))] } }, select: { id: true, name: true } })).map((x) => [x.id, x.name.toLowerCase()]));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    let tagged = 0;
+    for (const x of rounds) {
+      if (x.length === 2) { const r = byId.get(x[0]); if (r) { r.round = x[1]; tagged++; } continue; }
+      const [sp, day, home, away, round] = x;
+      const hit = rows.filter((r) => r.sport === sp && etDay(r.date) === day && [home, away].every((n) => [names.get(r.homeId), names.get(r.awayId)].some((m) => m && (m.includes(n.toLowerCase()) || n.toLowerCase().includes(m)))));
+      if (hit.length === 1) { hit[0].round = round; tagged++; }
+    }
+    console.log(`soccer playoff rounds tagged: ${tagged} of ${rounds.length}`);
   }
   const before = new Map((await prisma.game.findMany({ where: { source: 'seed-soccer' }, select: { id: true, status: true, streamUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
   for (const r of rows) {

@@ -139,6 +139,13 @@ model Player {
   showFullName  Boolean           @default(false)
   claimedBy     User?             @relation(fields: [claimedById], references: [id])
   claimedById   String?
+  // Set by the verified player/parent after a claim is approved.
+  displayFirstName String?
+  bio           String?
+  gpa           String?
+  highlightUrl  String?
+  contactEmail  String?
+  claimRequests ClaimRequest[]
   ratings       RecruitRating[]
   stats         PlayerSeasonStat[]
   gameStats     PlayerGameStat[]
@@ -212,6 +219,7 @@ model User {
   follows       Follow[]
   notifications Notification[]
   pushSubs      PushSubscription[]
+  claimRequests ClaimRequest[]
   createdAt     DateTime          @default(now())
 }
 
@@ -261,6 +269,11 @@ model PlayerGameStat {
   sacks     Float   @default(0)
   ints      Int     @default(0)
   tfl       Float   @default(0)
+  // soccer
+  goals     Int     @default(0)
+  assists   Int     @default(0)
+  saves     Int     @default(0)
+  source    String  @default("seed") // seed (MaxPreps) | coach (entered by the team's coach)
 
   @@unique([playerId, gameId])
   @@index([gameId])
@@ -322,4 +335,32 @@ model GameEvent {
   createdAt DateTime @default(now())
 
   @@index([gameId, createdAt])
+}
+
+/// A player or parent asking to manage a player profile; approved by an admin.
+model ClaimRequest {
+  id        String   @id @default(cuid())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  playerId  String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  relation  String   // Player | Parent/guardian
+  note      String?
+  status    String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdAt DateTime @default(now())
+
+  @@index([status])
+}
+
+/// Local sponsor shown as "Presented by" on pages. Scope: a school, a sport, or the whole site.
+model Sponsor {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  tagline   String?
+  imageUrl  String?
+  sport     String?  // football | boys-soccer | girls-soccer, or null for every sport
+  schoolId  String?  // only on this team's pages (and its games)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
 }
