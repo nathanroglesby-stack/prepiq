@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { requireRole } from '@/auth';
 import { approveSubmission, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl } from './actions';
@@ -14,7 +15,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     prisma.user.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
     prisma.school.findMany({ select: { id: true, name: true, city: true }, orderBy: { name: 'asc' } }),
     p ? prisma.player.findMany({ where: { lastName: { contains: p, mode: 'insensitive' } }, take: 20 }) : Promise.resolve([]),
-    prisma.game.findMany({ where: { season: SEASON, status: 'SCHEDULED', date: { gte: upcomingSince() } }, include: { home: true, away: true }, orderBy: { date: 'asc' } }),
+    prisma.game.findMany({ where: { season: SEASON, OR: [{ status: 'LIVE' }, { status: 'SCHEDULED', date: { gte: upcomingSince() } }] }, include: { home: true, away: true }, orderBy: { date: 'asc' } }),
   ]);
   return (
     <section className="band"><div className="wrap">
@@ -35,7 +36,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <div className="card scroll"><h2>Game streams ({upcoming.filter((g) => g.streamUrl).length}/{upcoming.length} linked)</h2>
         <p className="sub">Paste the NFHS Network event link for each upcoming game (find it on nfhsnetwork.com → the home school&apos;s page). Leave blank to show a &ldquo;Find stream&rdquo; search link instead.</p>
         <table><tbody>{upcoming.map((g) => <tr key={g.id}>
-          <td style={{ minWidth: 220 }}><b>{g.away.name} at {g.home.name}</b><div className="sub">{g.round} · {g.date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</div></td>
+          <td style={{ minWidth: 220 }}><b>{g.away.name} at {g.home.name}</b> <Link href={`/games/${g.id}/live`} className="sub">(keep score)</Link><div className="sub">{g.round} · {g.date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</div></td>
           <td style={{ width: '60%' }}><form action={setStreamUrl} style={{ display: 'flex', gap: 8 }}><input type="hidden" name="gameId" value={g.id} />
             <input name="streamUrl" type="url" placeholder="https://www.nfhsnetwork.com/events/..." defaultValue={g.streamUrl ?? ''} />
             <button className="btn ghost">Save</button></form></td>
