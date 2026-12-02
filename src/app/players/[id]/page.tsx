@@ -20,7 +20,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         <p style={{ margin: 0 }}>{p.school ? <Link href={`/teams/${p.school.slug}`}>{p.school.name} {sportLabel(p.school.sport).toLowerCase()}</Link> : p.schoolName}{p.jersey ? ` · #${p.jersey}` : ''} · {p.position} · Class of {p.classYear}</p>
         <h1>{playerName(p)}</h1>
         <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : ''].filter(Boolean).join(' · ')}</p>
-        <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>
+        {!soccer && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
       </div></section>
       <section className="band"><div className="wrap grid2">
         {!soccer && <div className="card"><h2>Recruiting ratings</h2><table><tbody>
@@ -30,7 +30,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           <tr><td>Industry composite</td><td className="r">{ind ? <><b>{ind.rating.toFixed(2)}</b><div className="sub">FL No. {ind.stateRank} · Natl No. {ind.natRank}</div></> : <span className="sub">Not rated</span>}</td></tr>
         </tbody></table></div>}
         {p.stats.map((s) => (
-          <div className="card" key={s.id}><h2>{s.season} season</h2><div className="kpis">{[
+          <div className="card" key={s.id}><h2>{soccer ? `${s.season}-${String(s.season + 1).slice(2)}` : s.season} season</h2><div className="kpis">{[
             ...(soccer ? [['Games', s.games], ['Goals', s.goals], ['Assists', s.assists], ['Points', s.points], ['Shots', s.shots], ['On goal', s.sog], ['Saves', s.saves], ['Goals against', s.goalsAgainst], ['Shutouts', s.shutouts]]
               : [['Pass yds', s.passYds], ['Pass TD', s.passTd], ['INT', s.passInt], ['Rush yds', s.rushYds], ['Rush TD', s.rushTd], ['Rec yds', s.recYds], ['Rec TD', s.recTd]]),
           ].filter(([, v]) => v).map(([k, v]) => <div key={k as string}><div className="sub">{k}</div><div className="num" style={{ fontSize: 28 }}>{v as number}</div></div>)}</div></div>
