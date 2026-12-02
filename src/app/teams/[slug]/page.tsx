@@ -6,6 +6,8 @@ import { height, playerName, record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
 import { auth } from '@/auth';
+import { canScore, periodLabel } from '@/lib/live';
+import LiveRefresh from '@/components/LiveRefresh';
 import type { PlayerSeasonStat } from '@prisma/client';
 
 type Col = [string, (s: PlayerSeasonStat) => string | number];
@@ -40,6 +42,8 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
     session?.user ? prisma.follow.findUnique({ where: { userId_schoolId: { userId: session.user.id, schoolId: school.id } } }) : null,
   ]);
   const since = upcomingSince();
+  const scorer = await canScore(session?.user?.id, { homeId: school.id, awayId: school.id });
+  const anyLive = games.some((g) => g.status === 'LIVE');
   const s = school.seasons[0];
   const finals = games.filter((g) => g.status === 'FINAL');
   const pf = finals.reduce((a, g) => a + (g.homeId === school.id ? g.homeScore! : g.awayScore!), 0);
@@ -53,6 +57,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
       <section className="hero band" style={school.colorHex ? { borderBottom: `8px solid ${school.colorHex}` } : undefined}><div className="wrap">
         <p style={{ margin: 0 }}>{school.city}, FL{school.county ? ` · ${school.county} County` : ''} · {school.district ?? school.classification ?? school.association}{school.headCoach ? ` · Head coach ${school.headCoach}` : ''}</p>
         <h1>{school.name}{school.mascot ? ` ${school.mascot}` : ''}</h1>
+        {anyLive && <LiveRefresh />}
         <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} /></p>
         <div className="kpis">{[
           ['Record', record(s)], ['State rank', s?.stateRank ? `No. ${s.stateRank}` : '—'],
@@ -67,8 +72,8 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
               const home = g.homeId === school.id; const opp = home ? g.away : g.home;
               const us = home ? g.homeScore : g.awayScore; const them = home ? g.awayScore : g.homeScore;
               const past = g.status !== 'FINAL' && g.date < since;
-              const res = g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || (g.status !== 'FINAL' && !past)) && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} small />}</td></tr>;
+              const res = g.status === 'LIVE' ? `LIVE ${us ?? 0}–${them ?? 0} ${periodLabel(g.quarter)}` : g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+              return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || (g.status !== 'FINAL' && !past)) && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status === 'LIVE' ? 'SCHEDULED' : g.status} small />} {scorer && g.status !== 'FINAL' && Math.abs(g.date.getTime() - Date.now()) < 3 * 86400_000 && <Link className="watch alt sm" href={`/games/${g.id}/live`}>📋 Keep score</Link>}</td></tr>;
             })}</tbody></table> : <p className="sub">No games on file yet. Coaches can <Link href="/submit">submit scores</Link>.</p>}
         </div>
         <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
