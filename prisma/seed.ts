@@ -332,13 +332,13 @@ async function seedSoccer() {
   }
 
   // Rosters + season stats. Stats: [gp, goals, assists, points, shots, sog, goalsAgainst, saves, shutouts].
-  const players: any[] = []; const stats: any[] = []; const pids = new Set<string>(); const top = new Map<string, [string, number]>();
+  const players: any[] = []; const stats: any[] = []; const pids = new Set<string>(); const top = new Map<string, [string, number]>(); const keeper = new Map<string, [string, number]>();
   for (const r of items.filter((x) => x.kind === 'roster')) {
     const schoolId = idOf.get(`${r.sp}|${r.u}`); if (!schoolId) continue;
     for (const [init, last, grade, jersey, pos, st] of r.p) {
       const id = 's_' + sha(`${r.sp}|${r.u}|${last}|${init}|${jersey}`).slice(0, 22);
       if (pids.has(id)) continue; pids.add(id);
-      players.push({ id, firstName: String(init || '?'), lastName: String(last), schoolId, schoolName: null, position: pos || null,
+      players.push({ id, sport: r.sp, firstName: String(init || '?'), lastName: String(last), schoolId, schoolName: null, position: pos || null,
         classYear: grade && grade >= 6 && grade <= 12 ? 2039 - Number(grade) : null, jersey: jersey || null });
       if (Array.isArray(st)) {
         const [games, goals, assists, points, shots, sog, goalsAgainst, saves, shutouts] = st;
@@ -347,6 +347,7 @@ async function seedSoccer() {
         stats.push({ playerId: id, season: SEASON, games, goals, assists, points: points || goals * 2 + assists, shots, sog, goalsAgainst, saves, shutouts });
         const cls = grade ? ({ 9: 'Fr', 10: 'So', 11: 'Jr', 12: 'Sr' } as Record<number, string>)[grade] ?? '' : '';
         if (goals > (top.get(schoolId)?.[1] ?? 0)) top.set(schoolId, [`${init}. ${last}|${cls}|${goals}`, goals]);
+        if (saves > (keeper.get(schoolId)?.[1] ?? 0)) keeper.set(schoolId, [`${init}. ${last}|${cls}|${saves}`, saves]);
       }
     }
   }
@@ -354,6 +355,9 @@ async function seedSoccer() {
   await prisma.playerSeasonStat.deleteMany({ where: { season: SEASON, playerId: { startsWith: 's_' } } });
   for (let i = 0; i < stats.length; i += 1000) await prisma.playerSeasonStat.createMany({ data: stats.slice(i, i + 1000), skipDuplicates: true });
   for (const [schoolId, [s]] of top) await prisma.teamSeason.update({ where: { schoolId_season: { schoolId, season: SEASON } }, data: { topPasser: s } }).catch(() => {});
+  for (const [schoolId, [s]] of keeper) await prisma.teamSeason.update({ where: { schoolId_season: { schoolId, season: SEASON } }, data: { topRusher: s } }).catch(() => {});
+  for (const sp of ['boys-soccer', 'girls-soccer']) await prisma.player.updateMany({ where: { id: { startsWith: 's_' }, school: { sport: sp } }, data: { sport: sp } });
+  await seedSoccerRecruits();
   console.log(`soccer rosters: ${players.length} players, ${stats.length} stat lines`);
 
   // Alerts: new finals / newly scheduled matches since the last seed (skip on the first soccer seed).
@@ -364,6 +368,49 @@ async function seedSoccer() {
   const named = await prisma.game.findMany({ where: { id: { in: changed.map((r) => r.id) } }, include: { home: true, away: true } });
   for (const g of named) sent += await notifyFollowers(prisma, [g.homeId, g.awayId], g.status === 'FINAL' ? finalAlert(g) : scheduledAlert(g));
   console.log(`soccer notifications sent to ${sent} followers`);
+}
+
+/* Soccer recruits (data/soccer-recruits.json, from TopDrawerSoccer's public player search and profiles):
+   [sport, gradYear, firstInitial, lastName, club, position, stars, commitment, highSchool].
+   Matched to a PrepIQ roster player when the school + name (or, with no school listed, the name alone) is unique;
+   otherwise kept as a recruit listed with their high school or club. Only first initials are stored. */
+async function seedSoccerRecruits() {
+  const file = join(__dirname, '../data/soccer-recruits.json');
+  if (!existsSync(file)) return;
+  const list = JSON.parse(readFileSync(file, 'utf8')) as [string, number, string, string, string, string, number, string, string][];
+  const norm = (x: string) => x.toLowerCase().replace(/\(.*?\)/g, ' ').replace(/\b(high school|high|school|hs|the|academy|prep(aratory)?|senior|sr)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const schools = await prisma.school.findMany({ where: { sport: { in: ['boys-soccer', 'girls-soccer'] }, state: 'FL' }, select: { id: true, name: true, sport: true, city: true } });
+  const roster = await prisma.player.findMany({ where: { id: { startsWith: 's_' } }, select: { id: true, schoolId: true, firstName: true, lastName: true, classYear: true, sport: true } });
+  // Reset previous recruit data.
+  await prisma.recruitRating.deleteMany({ where: { service: 'TOPDRAWER' } });
+  await prisma.player.deleteMany({ where: { id: { startsWith: 't_' } } });
+  await prisma.player.updateMany({ where: { id: { startsWith: 's_' }, commitment: { not: null } }, data: { commitment: null, commitStatus: null } });
+  const rank = new Map<string, number>(); // state rank within sport + class: stars, then committed first
+  const sorted = [...list].sort((a, b) => b[6] - a[6] || (b[7] ? 1 : 0) - (a[7] ? 1 : 0) || a[3].localeCompare(b[3]));
+  const counter = new Map<string, number>();
+  for (const r of sorted) { if (!r[6]) continue; const k = `${r[0]}|${r[1]}`; const n = (counter.get(k) ?? 0) + 1; counter.set(k, n); rank.set(r.join('|'), n); }
+  let linked = 0, created = 0;
+  for (const r of list) {
+    const [sp, y, init, last, club, pos, stars, commit, hs] = r;
+    if (!stars && !commit) continue; // unrated and uncommitted: not a recruit listing
+    const hsIds = hs ? schools.filter((x) => x.sport === sp && (norm(x.name) === norm(hs) || (norm(hs).length > 4 && norm(x.name).length > 4 && (norm(x.name).includes(norm(hs)) || norm(hs).includes(norm(x.name)))))).map((x) => x.id) : [];
+    const cands = roster.filter((p) => p.sport === sp && p.lastName.toLowerCase() === last.toLowerCase() && p.firstName[0]?.toLowerCase() === init.toLowerCase() && (!p.classYear || p.classYear === y));
+    const inHs = cands.filter((p) => p.schoolId && hsIds.includes(p.schoolId));
+    const match = inHs.length === 1 ? inHs[0] : !hs && cands.length === 1 ? cands[0] : null;
+    const commitStatus = commit ? 'Committed' : 'Uncommitted';
+    let playerId: string;
+    if (match) {
+      playerId = match.id; linked++;
+      await prisma.player.update({ where: { id: match.id }, data: { commitment: commit || null, commitStatus, classYear: y } });
+    } else {
+      playerId = 't_' + sha(r.join('|')).slice(0, 22); created++;
+      await prisma.player.create({ data: { id: playerId, sport: sp, firstName: init, lastName: last, classYear: y, position: pos || null,
+        schoolId: hsIds.length === 1 ? hsIds[0] : null, schoolName: hs || club || null, commitment: commit || null, commitStatus } });
+    }
+    await prisma.recruitRating.upsert({ where: { playerId_service: { playerId, service: 'TOPDRAWER' } },
+      update: { rating: stars, stars: stars || null, stateRank: rank.get(r.join('|')) ?? null }, create: { playerId, service: 'TOPDRAWER', rating: stars, stars: stars || null, stateRank: rank.get(r.join('|')) ?? null } });
+  }
+  console.log(`soccer recruits: ${list.length} (${linked} linked to rosters, ${created} added)`);
 }
 
 main().then(() => prisma.$disconnect()).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });

@@ -38,6 +38,7 @@ enum RatingService {
   ESPN
   RIVALS_ON3
   SPORTS247
+  TOPDRAWER // TopDrawerSoccer star rating (soccer)
 }
 
 model School {
@@ -120,6 +121,7 @@ model Game {
 
 model Player {
   id            String            @id @default(cuid())
+  sport         String            @default("football")
   firstName     String
   lastName      String
   school        School?           @relation(fields: [schoolId], references: [id])
@@ -145,6 +147,7 @@ model Player {
 
   @@index([schoolId])
   @@index([classYear])
+  @@index([sport])
 }
 
 model RecruitRating {
