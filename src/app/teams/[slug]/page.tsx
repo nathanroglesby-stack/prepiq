@@ -74,13 +74,13 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         ].map(([k, v]) => <div key={k} style={{ background: '#ffffff1a', borderRadius: 12, padding: '12px 16px' }}><div style={{ fontSize: 13, color: '#D9EADF' }}>{k}</div><div className="num" style={{ fontSize: 28 }}>{v}</div></div>)}</div>
       </div></section>
       <section className="band"><div className="wrap grid2">
-        <div className="card scroll"><h2>{SEASON} schedule</h2>
+        <div className="card scroll"><h2>{soccer ? `${SEASON}-${String(SEASON + 1).slice(2)}` : SEASON} schedule</h2>
           {games.length ? <table><thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th>Round</th><th></th></tr></thead><tbody>
             {games.map((g) => {
               const home = g.homeId === school.id; const opp = home ? g.away : g.home;
               const us = home ? g.homeScore : g.awayScore; const them = home ? g.awayScore : g.homeScore;
               const past = g.status !== 'FINAL' && g.date < since;
-              const res = g.status === 'LIVE' ? `LIVE ${us ?? 0}–${them ?? 0} ${periodLabel(g.quarter, school.sport)}` : g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+              const res = g.status === 'LIVE' ? `LIVE ${us ?? 0}–${them ?? 0} ${periodLabel(g.quarter, school.sport)}` : g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(/^12:00 AM$/, 'TBA');
               return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || (g.status !== 'FINAL' && !past)) && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status === 'LIVE' ? 'SCHEDULED' : g.status} small />} {scorer && g.status !== 'FINAL' && Math.abs(g.date.getTime() - Date.now()) < 3 * 86400_000 && <Link className="watch alt sm" href={`/games/${g.id}/live`}>📋 Keep score</Link>}</td></tr>;
             })}</tbody></table> : <p className="sub">No games on file yet. Coaches can <Link href="/submit">submit scores</Link>.</p>}
         </div>
@@ -90,7 +90,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         </div>
       </div></section>
       {!!withStats.length && <section className="band"><div className="wrap">
-        <h2>{SEASON} player stats</h2>
+        <h2>{soccer ? `${SEASON}-${String(SEASON + 1).slice(2)}` : SEASON} player stats</h2>
         <div className="grid2">
           {(soccer ? SOCCER_TABLES : STAT_TABLES).map((tb) => {
             const rows = withStats.filter((p) => tb.has(p.stats[0])).sort((a, b) => tb.sort(b.stats[0]) - tb.sort(a.stats[0]));
