@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db';
 import { SEASON, rankedTeams, rating, recruits, splitRound, upcomingSince } from '@/lib/queries';
 import { playerName } from '@/lib/names';
 import { CommitTag } from '@/components/Rating';
+import { TopPerformers } from '@/components/TopPerformers';
+import { SponsorSpot } from '@/components/Sponsor';
 import { record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import LiveRefresh from '@/components/LiveRefresh';
@@ -103,6 +105,8 @@ export default async function FootballHome() {
           <p><Link href="/recruits">Full recruiting rankings →</Link></p>
         </div>
       </div></section>
+      <TopPerformers sport="football" />
+      <section className="band"><div className="wrap"><SponsorSpot sport="football" /></div></section>
     </>
   );
 }
