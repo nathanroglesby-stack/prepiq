@@ -67,3 +67,44 @@ export async function setStreamUrl(form: FormData) {
   await prisma.game.update({ where: { id: String(form.get('gameId')) }, data: { streamUrl } });
   revalidatePath('/'); revalidatePath('/playoffs'); revalidatePath('/admin');
 }
+
+export async function approveClaim(id: string) {
+  await requireRole('ADMIN');
+  const c = await prisma.claimRequest.update({ where: { id }, data: { status: 'APPROVED' } });
+  await prisma.player.update({ where: { id: c.playerId }, data: { claimed: true, claimedById: c.userId } });
+  await prisma.notification.create({ data: { userId: c.userId, title: 'Profile claim approved', body: 'You can now edit the player profile.', url: `/players/${c.playerId}` } });
+  revalidatePath('/admin'); revalidatePath(`/players/${c.playerId}`);
+}
+
+export async function rejectClaim(id: string) {
+  await requireRole('ADMIN');
+  await prisma.claimRequest.update({ where: { id }, data: { status: 'REJECTED' } });
+  revalidatePath('/admin');
+}
+
+export async function addSponsor(form: FormData) {
+  await requireRole('ADMIN');
+  const name = String(form.get('name') ?? '').trim();
+  let url = String(form.get('url') ?? '').trim();
+  if (!name || !url) return;
+  if (!/^https?:\/\//.test(url)) url = 'https://' + url;
+  const imageUrl = String(form.get('imageUrl') ?? '').trim();
+  await prisma.sponsor.create({ data: {
+    name, url, tagline: String(form.get('tagline') ?? '').trim() || null, imageUrl: /^https:\/\//.test(imageUrl) ? imageUrl : null,
+    sport: String(form.get('sport') ?? '') || null, schoolId: String(form.get('schoolId') ?? '') || null,
+  } });
+  revalidatePath('/admin');
+}
+
+export async function toggleSponsor(id: string) {
+  await requireRole('ADMIN');
+  const s = await prisma.sponsor.findUniqueOrThrow({ where: { id } });
+  await prisma.sponsor.update({ where: { id }, data: { active: !s.active } });
+  revalidatePath('/admin');
+}
+
+export async function deleteSponsor(id: string) {
+  await requireRole('ADMIN');
+  await prisma.sponsor.delete({ where: { id } });
+  revalidatePath('/admin');
+}
