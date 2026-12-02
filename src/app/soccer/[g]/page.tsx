@@ -12,7 +12,7 @@ import { SoccerTabs } from '@/components/SoccerTabs';
 export const revalidate = 60;
 const ET = 'America/New_York';
 const dayKey = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: ET });
-const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: ET });
+const time = (d: Date) => { const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: ET }); return t === '12:00 AM' ? 'TBA' : t; };
 
 export async function generateMetadata({ params }: { params: Promise<{ g: string }> }) {
   const { g } = await params;
