@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { SEASON, upcomingSince } from '@/lib/queries';
-import { height, playerName, record } from '@/lib/names';
+import { height, playerName, record, stars } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
 import { auth } from '@/auth';
@@ -33,7 +33,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
     where: { slug: (await params).slug },
     include: {
       seasons: { where: { season: SEASON } },
-      players: { include: { stats: { where: { season: SEASON } }, ratings: { where: { service: 'INDUSTRY' } } } },
+      players: { include: { stats: { where: { season: SEASON } }, ratings: { where: { service: { in: ['INDUSTRY', 'TOPDRAWER'] } } } } },
     },
   });
   if (!school) notFound();
@@ -86,7 +86,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         </div>
         <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
           {s && (s.topPasser || s.topRusher) && !withStats.length && <div className="card"><h2>Stat leaders</h2><p>Passing: {s.topPasser ? s.topPasser.split('|')[2] + ' TD' : '—'} · Rushing: {s.topRusher ? s.topRusher.split('|')[2] + ' yds/g' : '—'}</p></div>}
-          {!!ranked.length && <div className="card"><h2>Recruits</h2><table><tbody>{ranked.map((p) => <tr key={p.id}><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.position} · {p.classYear}</div></td><td className="r">{p.ratings[0].rating.toFixed(2)}</td><td className="r">{p.commitment ?? <span className="sub">Uncommitted</span>}</td></tr>)}</tbody></table></div>}
+          {!!ranked.length && <div className="card"><h2>Recruits</h2><table><tbody>{ranked.map((p) => <tr key={p.id}><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.position} · {p.classYear}</div></td><td className="r">{soccer ? (p.ratings[0].stars ? <span className="stars" title="TopDrawerSoccer">{stars(p.ratings[0].stars)}</span> : <span className="sub">Not rated</span>) : p.ratings[0].rating.toFixed(2)}</td><td className="r">{p.commitment ?? <span className="sub">Uncommitted</span>}</td></tr>)}</tbody></table>{soccer && <p className="sub">Stars and commitments from TopDrawerSoccer.</p>}</div>}
         </div>
       </div></section>
       {!!withStats.length && <section className="band"><div className="wrap">
