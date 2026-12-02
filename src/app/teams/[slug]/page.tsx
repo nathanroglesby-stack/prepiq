@@ -5,6 +5,7 @@ import { SEASON, upcomingSince } from '@/lib/queries';
 import { height, playerName, record, stars } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
+import { SponsorSpot } from '@/components/Sponsor';
 import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
 import LiveRefresh from '@/components/LiveRefresh';
@@ -68,13 +69,14 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         {anyLive && <LiveRefresh />}
         <SportMarker sport={school.sport} />
         {!!siblings.length && <p className="sub" style={{ color: '#D9EADF', margin: 0 }}>Also: {siblings.map((x, i) => <span key={x.slug}>{i ? ' · ' : ''}<Link style={{ color: '#fff' }} href={`/teams/${x.slug}`}>{sportLabel(x.sport)}</Link></span>)}</p>}
-        <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} /></p>
+        <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} />{scorer && <> <Link className="btn ghost" style={{ background: '#fff' }} href={`/coach?team=${school.slug}`}>✏️ Coach tools</Link></>}</p>
         <div className="kpis">{[
           ['Record', record(s)], [soccer ? 'PrepIQ rank' : 'State rank', s?.stateRank ? `No. ${s.stateRank}` : '—'],
           ['District', s?.districtRecord ? `${s.districtRecord}${s.districtFinish ? ` (${s.districtFinish})` : ''}` : '—'],
           [soccer ? 'Goals for / against' : 'Points for / against', finals.length ? `${pf} / ${pa}` : '—'],
         ].map(([k, v]) => <div key={k} style={{ background: '#ffffff1a', borderRadius: 12, padding: '12px 16px' }}><div style={{ fontSize: 13, color: '#D9EADF' }}>{k}</div><div className="num" style={{ fontSize: 28 }}>{v}</div></div>)}</div>
       </div></section>
+      <section className="band"><div className="wrap"><SponsorSpot sport={school.sport} schoolIds={[school.id]} /></div></section>
       <section className="band"><div className="wrap grid2">
         <div className="card scroll"><h2>{soccer ? `${SEASON}-${String(SEASON + 1).slice(2)}` : SEASON} schedule</h2>
           {games.length ? <table><thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th>Round</th><th></th></tr></thead><tbody>
