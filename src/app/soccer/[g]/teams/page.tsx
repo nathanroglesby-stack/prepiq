@@ -47,7 +47,7 @@ export default async function SoccerTeams({ params, searchParams }: { params: Pr
         <button className="btn">Apply</button>
       </form>
       <div className="card scroll" style={{ padding: 0 }}><table>
-        <thead><tr><th className="r">#</th><th>School</th><th>County</th><th>Class</th><th className="r">Record</th><th>District</th><th>Top scorer</th></tr></thead>
+        <thead><tr><th className="r">#</th><th>School</th><th>County</th><th>Class</th><th className="r">Record</th><th>District</th><th>Top scorer</th><th>Top keeper</th></tr></thead>
         <tbody>{rows.map((t) => (
           <tr key={t.id}>
             <td className="r num" style={{ fontSize: 20 }}>{t.stateRank ?? '—'}</td>
@@ -57,8 +57,9 @@ export default async function SoccerTeams({ params, searchParams }: { params: Pr
             <td className="r"><b>{record(t)}</b></td>
             <td className="sub">{t.school.district ? <Link href={href({ district: t.school.district, cls: undefined })}>{t.school.district}</Link> : '—'}{t.districtRecord ? ` · ${t.districtRecord}` : ''}{t.districtFinish ? ` (${t.districtFinish})` : ''}</td>
             <td>{leader(t.topPasser, ' G')}</td>
+            <td>{leader(t.topRusher, ' saves')}</td>
           </tr>))}
-          {!rows.length && <tr><td colSpan={7}>No teams match.</td></tr>}
+          {!rows.length && <tr><td colSpan={8}>No teams match.</td></tr>}
         </tbody></table></div>
       <p>{page > 1 && <Link href={href({ page: String(page - 1) })}>← Previous</Link>} Page {page} of {Math.max(1, Math.ceil(total / 50))} {page * 50 < total && <Link href={href({ page: String(page + 1) })}>Next →</Link>}</p>
     </div></section>
