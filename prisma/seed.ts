@@ -186,10 +186,11 @@ async function seedGames(idBySlug: Map<string, string>) {
       venue: g.venue ?? null, streamUrl: g.streamUrl ?? null, source: 'seed' });
   }
   // What the database had before, for stream links pasted in the admin and for notifications.
-  const before = new Map((await prisma.game.findMany({ where: { source: 'seed' }, select: { id: true, status: true, streamUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
+  const before = new Map((await prisma.game.findMany({ where: { source: 'seed' }, select: { id: true, status: true, streamUrl: true, ticketUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
   for (const r of rows) {
     const b = before.get(r.id);
     if (!r.streamUrl && b?.streamUrl) r.streamUrl = b.streamUrl;
+    if (b?.ticketUrl) (r as any).ticketUrl = b.ticketUrl;
     // Keep sideline (live) scoring: it is newer than the weekly snapshot unless MaxPreps already has the final.
     if (b?.liveUpdatedAt) {
       r.liveUpdatedAt = b.liveUpdatedAt;
@@ -312,10 +313,11 @@ async function seedSoccer() {
     }
     console.log(`soccer playoff rounds tagged: ${tagged} of ${rounds.length}`);
   }
-  const before = new Map((await prisma.game.findMany({ where: { source: 'seed-soccer' }, select: { id: true, status: true, streamUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
+  const before = new Map((await prisma.game.findMany({ where: { source: 'seed-soccer' }, select: { id: true, status: true, streamUrl: true, ticketUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
   for (const r of rows) {
     const b = before.get(r.id);
     if (b?.streamUrl) r.streamUrl = b.streamUrl;
+    if (b?.ticketUrl) (r as any).ticketUrl = b.ticketUrl;
     if (b?.liveUpdatedAt) {
       r.liveUpdatedAt = b.liveUpdatedAt;
       if (r.status !== 'FINAL') Object.assign(r, { status: b.status, homeScore: b.homeScore, awayScore: b.awayScore, quarter: b.quarter, overtime: b.overtime });

@@ -62,6 +62,7 @@ model School {
   gameStats      PlayerGameStat[]
   awayGames      Game[]        @relation("away")
   coaches        User[]
+  announcements  Announcement[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -107,6 +108,7 @@ model Game {
   overtime   Boolean     @default(false)
   venue      String?
   streamUrl  String?     // NFHS Network (or other) link to watch the game
+  ticketUrl  String?     // GoFan (or other) link to buy tickets
   quarter    Int?        // live games: 1-4, 5+ = overtime
   liveUpdatedAt DateTime? // set when a scorekeeper updates the game from the sideline
   source     String      @default("manual")
@@ -146,6 +148,11 @@ model Player {
   highlightUrl  String?
   contactEmail  String?
   claimRequests ClaimRequest[]
+  // Measurables (entered by the player/family; a coach or admin can mark them verified)
+  fortyYard     Float?
+  shuttle       Float?
+  vertical      Float?
+  measurablesVerified Boolean     @default(false)
   ratings       RecruitRating[]
   stats         PlayerSeasonStat[]
   gameStats     PlayerGameStat[]
@@ -220,6 +227,13 @@ model User {
   notifications Notification[]
   pushSubs      PushSubscription[]
   claimRequests ClaimRequest[]
+  phone         String?           // for text-message alerts (E.164, e.g. +18135551234)
+  smsAlerts     Boolean           @default(false)
+  picks         Pick[]
+  chats         ChatMessage[]
+  votes         PollVote[]
+  photos        Photo[]
+  announcements Announcement[]
   createdAt     DateTime          @default(now())
 }
 
@@ -363,4 +377,93 @@ model Sponsor {
   schoolId  String?  // only on this team's pages (and its games)
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
+}
+
+/// Pick'em: a fan's pick for one game. gameId is a plain id (games are rebuilt by the data refresh).
+model Pick {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  gameId    String
+  schoolId  String   // the team picked to win
+  createdAt DateTime @default(now())
+
+  @@unique([userId, gameId])
+  @@index([gameId])
+}
+
+/// Game-day chat on a game page.
+model ChatMessage {
+  id        String   @id @default(cuid())
+  gameId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  body      String
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([gameId, createdAt])
+}
+
+/// Fan polls; kind POTW = Player of the Week (options point at players).
+model Poll {
+  id        String       @id @default(cuid())
+  question  String
+  kind      String       @default("POLL") // POLL | POTW
+  sport     String?
+  closesAt  DateTime
+  createdAt DateTime     @default(now())
+  options   PollOption[]
+  votes     PollVote[]
+}
+
+model PollOption {
+  id       String     @id @default(cuid())
+  poll     Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  pollId   String
+  label    String
+  playerId String?
+  votes    PollVote[]
+}
+
+model PollVote {
+  id       String     @id @default(cuid())
+  poll     Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  pollId   String
+  option   PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  optionId String
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  createdAt DateTime  @default(now())
+
+  @@unique([pollId, userId])
+}
+
+/// Game photos uploaded by fans; shown after an admin approves them.
+model Photo {
+  id        String   @id @default(cuid())
+  gameId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  url       String
+  caption   String?
+  approved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([gameId])
+  @@index([approved])
+}
+
+/// Team news posted by a coach; followers get an alert.
+model Announcement {
+  id        String   @id @default(cuid())
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId  String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([schoolId, createdAt])
 }
