@@ -5,6 +5,11 @@ import { record } from '@/lib/names';
 import { SEASON, upcomingSince } from '@/lib/queries';
 import { Watch } from '@/components/Watch';
 import { BoxTables } from '@/components/BoxTables';
+import LiveRefresh from '@/components/LiveRefresh';
+import { auth } from '@/auth';
+import { canScore, periodLabel } from '@/lib/live';
+
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const g = await prisma.game.findUnique({ where: { id: (await params).id }, include: { home: true, away: true } });
@@ -18,7 +23,13 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
     include: { home: withSeason, away: withSeason, playerStats: { include: { player: true } } },
   });
   if (!g) notFound();
-  const fin = g.status === 'FINAL';
+  const session = await auth();
+  const [events, scorer] = await Promise.all([
+    prisma.gameEvent.findMany({ where: { gameId: g.id }, orderBy: { createdAt: 'asc' } }),
+    canScore(session?.user?.id, g),
+  ]);
+  const live = g.status === 'LIVE';
+  const fin = g.status === 'FINAL' || g.status === 'LIVE';
   const when = g.date.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
   const side = (t: typeof g.home, score: number | null, won: boolean) => (
     <div style={{ textAlign: 'center', flex: 1 }}>
@@ -30,12 +41,17 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <section className="hero band"><div className="wrap">
-        <p style={{ margin: 0, textAlign: 'center' }}>{fin ? 'FINAL' : g.date < upcomingSince() ? 'NO SCORE REPORTED' : 'UPCOMING'} · {g.round ?? 'Game'} · {when}</p>
+        <p style={{ margin: 0, textAlign: 'center' }}>{live ? <span style={{ background: '#C8102E', color: '#fff', borderRadius: 6, padding: '2px 8px', fontWeight: 800 }}>● LIVE · {periodLabel(g.quarter)}</span> : g.status === 'FINAL' ? 'FINAL' : g.date < upcomingSince() ? 'NO SCORE REPORTED' : 'UPCOMING'} · {g.round ?? 'Game'} · {when}</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 12 }}>
           {side(g.away, g.awayScore, awayWon)}<div className="num" style={{ fontSize: 28 }}>at</div>{side(g.home, g.homeScore, homeWon)}
         </div>
-        {(fin ? !!g.streamUrl : g.date >= upcomingSince()) && <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status} /></p>}
+        {(g.status === 'FINAL' ? !!g.streamUrl : live || g.date >= upcomingSince()) && <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={live ? 'SCHEDULED' : g.status} /></p>}
+        {scorer && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><Link className="btn" href={`/games/${g.id}/live`}>📋 Keep score from the sideline</Link></p>}
+        {live && <LiveRefresh />}
       </div></section>
+      {!!events.length && <section className="band"><div className="wrap"><div className="card"><h2>Scoring summary</h2><table><tbody>
+        {events.filter((e) => e.type !== 'KICKOFF').map((e) => <tr key={e.id}><td className="sub" style={{ width: 50 }}>{periodLabel(e.quarter)}</td><td>{e.type === 'SCORE' ? <b>{e.label}</b> : <i>{e.label}</i>}</td><td className="r num">{g.away.name} {e.awayScore} – {g.home.name} {e.homeScore}</td></tr>)}
+      </tbody></table><p className="sub">Kept live from the sideline by the team&apos;s scorekeeper.</p></div></div></section>}
       <section className="band"><div className="wrap grid2">
         {[g.away, g.home].map((t) => (
           <div className="card" key={t.id}><h2>{t.name} box score</h2>
