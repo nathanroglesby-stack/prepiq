@@ -11,10 +11,10 @@ const KEY = 'prepiq-sport';
 const EVT = 'prepiq-sport';
 
 const MENUS: Record<S, { label: string; home: string; links: [string, string][] }> = {
-  home: { label: 'All sports', home: '/', links: [['/football', '🏈 Football'], ['/soccer/boys', '⚽ Boys soccer'], ['/soccer/girls', '⚽ Girls soccer'], ['/county', 'Your county'], ['/submit', 'Submit a score']] },
-  football: { label: '🏈 Football', home: '/football', links: [['/football', 'Scores'], ['/teams', 'Teams'], ['/recruits', 'Recruits'], ['/playoffs', 'Playoffs'], ['/leaders/football', 'Leaders'], ['/ask', 'Ask PrepIQ'], ['/submit', 'Submit a score']] },
-  'boys-soccer': { label: '⚽ Boys soccer', home: '/soccer/boys', links: [['/soccer/boys', 'Scores'], ['/soccer/boys/teams', 'Teams'], ['/soccer/boys/recruits', 'Recruits'], ['/soccer/boys/playoffs', 'Playoffs'], ['/leaders/boys-soccer', 'Leaders'], ['/submit', 'Submit a score']] },
-  'girls-soccer': { label: '⚽ Girls soccer', home: '/soccer/girls', links: [['/soccer/girls', 'Scores'], ['/soccer/girls/teams', 'Teams'], ['/soccer/girls/recruits', 'Recruits'], ['/soccer/girls/playoffs', 'Playoffs'], ['/leaders/girls-soccer', 'Leaders'], ['/submit', 'Submit a score']] },
+  home: { label: 'All sports', home: '/', links: [['/football', '🏈 Football'], ['/soccer/boys', '⚽ Boys soccer'], ['/soccer/girls', '⚽ Girls soccer'], ['/pickem', "Pick'em"], ['/polls', 'Polls'], ['/commits', 'Commits'], ['/champions', 'Champions'], ['/county', 'Your county'], ['/submit', 'Submit a score']] },
+  football: { label: '🏈 Football', home: '/football', links: [['/football', 'Scores'], ['/teams', 'Teams'], ['/recruits', 'Recruits'], ['/commits?sport=football', 'Commits'], ['/playoffs', 'Playoffs'], ['/leaders/football', 'Leaders'], ['/pickem?sport=football', "Pick'em"], ['/champions', 'Champions'], ['/ask', 'Ask PrepIQ'], ['/submit', 'Submit a score']] },
+  'boys-soccer': { label: '⚽ Boys soccer', home: '/soccer/boys', links: [['/soccer/boys', 'Scores'], ['/soccer/boys/teams', 'Teams'], ['/soccer/boys/recruits', 'Recruits'], ['/commits?sport=boys-soccer', 'Commits'], ['/soccer/boys/playoffs', 'Playoffs'], ['/leaders/boys-soccer', 'Leaders'], ['/pickem?sport=boys-soccer', "Pick'em"], ['/submit', 'Submit a score']] },
+  'girls-soccer': { label: '⚽ Girls soccer', home: '/soccer/girls', links: [['/soccer/girls', 'Scores'], ['/soccer/girls/teams', 'Teams'], ['/soccer/girls/recruits', 'Recruits'], ['/commits?sport=girls-soccer', 'Commits'], ['/soccer/girls/playoffs', 'Playoffs'], ['/leaders/girls-soccer', 'Leaders'], ['/pickem?sport=girls-soccer', "Pick'em"], ['/submit', 'Submit a score']] },
 };
 
 function fromPath(p: string): S | null {
@@ -23,6 +23,7 @@ function fromPath(p: string): S | null {
   if (p.startsWith('/leaders/girls-soccer')) return 'girls-soccer';
   if (p.startsWith('/leaders/football')) return 'football';
   if (p.startsWith('/soccer/girls')) return 'girls-soccer';
+  if (p === '/champions') return 'football';
   if (p === '/teams' || p.startsWith('/football') || p.startsWith('/recruits') || p.startsWith('/playoffs') || p.startsWith('/ask')) return 'football';
   return null;
 }
