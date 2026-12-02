@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { canScore, kindsFor, nextPeriodLabel, periodLabel } from '@/lib/live';
 import { isSoccer } from '@/lib/sport';
+import { SportMarker } from '@/components/SportNav';
 import { addScore, endGame, nextPeriod, startGame, undoLast } from './actions';
 
 export const metadata = { title: 'Keep score' };
@@ -48,6 +49,7 @@ export default async function KeepScore({ params }: { params: Promise<{ id: stri
   };
   return (
     <section className="band"><div className="wrap" style={{ maxWidth: 900 }}>
+      <SportMarker sport={g.sport} />
       <p className="sub" style={{ margin: 0 }}><Link href={`/games/${g.id}`}>← Game page</Link> · {g.round ?? 'Game'}</p>
       <h1 style={{ fontSize: 34, margin: '6px 0' }}>Keep score: {g.away.name} at {g.home.name}</h1>
       <p style={{ fontSize: 20 }}><b>{g.status === 'SCHEDULED' ? 'Not started' : g.status === 'FINAL' ? 'Final' : `LIVE · ${periodLabel(q, g.sport)}`}</b>
