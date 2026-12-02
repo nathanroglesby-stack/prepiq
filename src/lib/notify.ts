@@ -31,7 +31,23 @@ export async function notifyFollowers(prisma: PrismaClient, schoolIds: string[],
       }
     }));
   }
+  await sendTexts(prisma, userIds, alert);
   return userIds.length;
+}
+
+/** Text-message alerts through Twilio, for followers who turned them on (needs TWILIO_ACCOUNT_SID,
+    TWILIO_AUTH_TOKEN and TWILIO_FROM in the environment; otherwise nothing is sent). */
+async function sendTexts(prisma: PrismaClient, userIds: string[], alert: Alert) {
+  const sid = process.env.TWILIO_ACCOUNT_SID, token = process.env.TWILIO_AUTH_TOKEN, from = process.env.TWILIO_FROM;
+  if (!sid || !token || !from) return;
+  const users = await prisma.user.findMany({ where: { id: { in: userIds }, smsAlerts: true, phone: { not: null } }, select: { phone: true } });
+  const site = process.env.SITE_URL || 'https://prepiq-beta.vercel.app';
+  const text = `PrepIQ: ${alert.title}${alert.body ? ` — ${alert.body}` : ''} ${site}${alert.url}\nReply STOP to opt out.`.slice(0, 320);
+  const auth = 'Basic ' + Buffer.from(`${sid}:${token}`).toString('base64');
+  await Promise.all(users.map((u) => fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ To: u.phone!, From: from, Body: text }),
+  }).catch(() => {})));
 }
 
 type GameLite = { id: string; status: string; homeScore: number | null; awayScore: number | null; date: Date; round: string | null;
