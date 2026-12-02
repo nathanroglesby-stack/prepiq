@@ -8,8 +8,9 @@ export function shortName(full: string | null | undefined): string {
   return `${parts[0][0].toUpperCase()}. ${last.charAt(0).toUpperCase()}${last.slice(1)}`;
 }
 
-export function playerName(p: { firstName: string; lastName: string; claimed?: boolean; showFullName?: boolean }): string {
-  return p.claimed && p.showFullName ? `${p.firstName} ${p.lastName}` : shortName(`${p.firstName} ${p.lastName}`);
+export function playerName(p: { firstName: string; lastName: string; claimed?: boolean; showFullName?: boolean; displayFirstName?: string | null }): string {
+  if (p.claimed && p.showFullName) return `${p.displayFirstName || p.firstName} ${p.lastName}`;
+  return shortName(`${p.firstName} ${p.lastName}`);
 }
 
 /** Leader strings are stored as "Full Name|Class|Value". */
