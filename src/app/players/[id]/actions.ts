@@ -32,9 +32,33 @@ export async function updateProfile(form: FormData) {
   const p = await prisma.player.findUnique({ where: { id: playerId } });
   if (!session?.user || !p || (p.claimedById !== session.user.id && session.user.role !== 'ADMIN')) throw new Error('Not authorized');
   const v = profile.parse(Object.fromEntries(['displayFirstName', 'bio', 'gpa', 'highlightUrl', 'contactEmail'].map((k) => [k, String(form.get(k) ?? '')])));
+  const n = (k: string, lo: number, hi: number) => { const x = Number(form.get(k)); return Number.isFinite(x) && x >= lo && x <= hi && String(form.get(k) ?? '').trim() !== '' ? x : null; };
+  const heightIn = n('heightFt', 4, 7) != null ? n('heightFt', 4, 7)! * 12 + (n('heightIn', 0, 11.5) ?? 0) : p.heightIn;
+  const meas = { fortyYard: n('fortyYard', 3.8, 8), shuttle: n('shuttle', 3.5, 7), vertical: n('vertical', 10, 50), heightIn, weightLb: n('weightLb', 80, 400) ?? p.weightLb };
+  const changed = meas.fortyYard !== p.fortyYard || meas.shuttle !== p.shuttle || meas.vertical !== p.vertical || meas.heightIn !== p.heightIn || meas.weightLb !== p.weightLb;
   await prisma.player.update({ where: { id: playerId }, data: {
     displayFirstName: v.displayFirstName || null, bio: v.bio || null, gpa: v.gpa || null, highlightUrl: v.highlightUrl || null, contactEmail: v.contactEmail || null,
-    showFullName: form.get('showFullName') === 'on',
+    showFullName: form.get('showFullName') === 'on', ...meas,
+    // Edited numbers need a coach to verify them again.
+    ...(changed ? { measurablesVerified: false } : {}),
   } });
   revalidatePath(`/players/${playerId}`);
+}
+
+/** Coach of the player's team (or admin): verify measurables, and record a commitment or signing. */
+export async function staffUpdate(form: FormData) {
+  const session = await auth();
+  const playerId = String(form.get('playerId'));
+  const p = await prisma.player.findUnique({ where: { id: playerId } });
+  if (!session?.user || !p) throw new Error('Not authorized');
+  const me = await prisma.user.findUnique({ where: { id: session.user.id } });
+  if (!me || !(me.role === 'ADMIN' || (me.role === 'COACH' && me.schoolId && me.schoolId === p.schoolId))) throw new Error('Not authorized');
+  const college = String(form.get('commitment') ?? '').trim().slice(0, 80);
+  const status = String(form.get('commitStatus') ?? '');
+  await prisma.player.update({ where: { id: playerId }, data: {
+    measurablesVerified: form.get('verified') === 'on',
+    commitment: college || null,
+    commitStatus: college ? (['Committed', 'Signed', 'Decommitted'].includes(status) ? status : 'Committed') : p.commitStatus === 'Signed' ? null : p.commitStatus,
+  } });
+  revalidatePath(`/players/${playerId}`); revalidatePath('/commits');
 }

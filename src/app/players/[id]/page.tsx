@@ -7,7 +7,7 @@ import { CommitTag, RatingCell } from '@/components/Rating';
 import { isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
 import { auth } from '@/auth';
-import { requestClaim, updateProfile } from './actions';
+import { requestClaim, staffUpdate, updateProfile } from './actions';
 
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
   const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
@@ -15,6 +15,9 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const ind = rating(p, 'INDUSTRY');
   const session = await auth();
   const owner = !!session?.user && (p.claimedById === session.user.id || session.user.role === 'ADMIN');
+  const staffUser = session?.user ? await prisma.user.findUnique({ where: { id: session.user.id } }) : null;
+  const staff = !!staffUser && (staffUser.role === 'ADMIN' || (staffUser.role === 'COACH' && !!staffUser.schoolId && staffUser.schoolId === p.schoolId));
+  const hasMeas = p.fortyYard || p.shuttle || p.vertical;
   const pending = session?.user ? await prisma.claimRequest.findFirst({ where: { playerId: p.id, userId: session.user.id, status: 'PENDING' } }) : null;
   const video = (u: string) => { const m = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{6,})/); return m ? `https://www.youtube.com/embed/${m[1]}` : null; };
   const soccer = isSoccer(p.school?.sport ?? p.sport);
@@ -43,6 +46,9 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           <tr><td>247Sports</td><td className="r"><RatingCell r={rating(p, 'SPORTS247')} /></td></tr>
           <tr><td>Industry composite</td><td className="r">{ind ? <><b>{ind.rating.toFixed(2)}</b><div className="sub">FL No. {ind.stateRank} · Natl No. {ind.natRank}</div></> : <span className="sub">Not rated</span>}</td></tr>
         </tbody></table></div>}
+        {(hasMeas || p.heightIn || p.weightLb) && <div className="card"><h2>Measurables {p.measurablesVerified ? <span className="sub" style={{ color: '#1B7F3B' }}>✓ verified by coach</span> : hasMeas ? <span className="sub">self-reported</span> : null}</h2>
+          <div className="kpis">{([['Height', height(p.heightIn)], ['Weight', p.weightLb ? `${p.weightLb} lb` : ''], ['40-yard', p.fortyYard ? `${p.fortyYard.toFixed(2)}s` : ''], ['Shuttle', p.shuttle ? `${p.shuttle.toFixed(2)}s` : ''], ['Vertical', p.vertical ? `${p.vertical}″` : '']] as [string, string][]).filter(([, v]) => v).map(([k, v]) => <div key={k}><div className="sub">{k}</div><div className="num" style={{ fontSize: 26 }}>{v}</div></div>)}</div>
+        </div>}
         {(p.bio || p.highlightUrl || p.contactEmail) && <div className="card" style={{ gridColumn: '1 / -1' }}><h2>About</h2>
           {p.bio && <p style={{ whiteSpace: 'pre-line' }}>{p.bio}</p>}
           {p.highlightUrl && (video(p.highlightUrl) ? <div style={{ position: 'relative', paddingTop: '56.25%' }}><iframe src={video(p.highlightUrl)!} title="Highlights" allowFullScreen style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, borderRadius: 12 }} /></div>
@@ -81,7 +87,23 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
             <label>GPA<input name="gpa" defaultValue={p.gpa ?? ''} /></label>
             <label>Recruiting contact email (shown publicly)<input name="contactEmail" defaultValue={p.contactEmail ?? ''} /></label>
             <label>About<textarea name="bio" rows={4} defaultValue={p.bio ?? ''} /></label>
+            <fieldset style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 10, display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))' }}><legend className="sub">Measurables (a coach can verify them)</legend>
+              <label>Height (ft)<input type="number" name="heightFt" min={4} max={7} defaultValue={p.heightIn ? Math.floor(p.heightIn / 12) : ''} /></label>
+              <label>(in)<input type="number" name="heightIn" min={0} max={11.5} step={0.5} defaultValue={p.heightIn ? p.heightIn % 12 : ''} /></label>
+              <label>Weight (lb)<input type="number" name="weightLb" min={80} max={400} defaultValue={p.weightLb ?? ''} /></label>
+              <label>40-yard (s)<input type="number" name="fortyYard" step={0.01} min={3.8} max={8} defaultValue={p.fortyYard ?? ''} /></label>
+              <label>Shuttle (s)<input type="number" name="shuttle" step={0.01} min={3.5} max={7} defaultValue={p.shuttle ?? ''} /></label>
+              <label>Vertical (in)<input type="number" name="vertical" step={0.5} min={10} max={50} defaultValue={p.vertical ?? ''} /></label>
+            </fieldset>
             <button className="btn">Save profile</button>
+          </form></div>}
+        {staff && <div className="card"><h2>Coach / admin</h2>
+          <form action={staffUpdate} className="form" style={{ display: 'grid', gap: 8 }}>
+            <input type="hidden" name="playerId" value={p.id} />
+            <label style={{ display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'center' }}><input type="checkbox" name="verified" defaultChecked={p.measurablesVerified} style={{ width: 'auto' }} /> Measurables verified</label>
+            <label>College<input name="commitment" defaultValue={p.commitment ?? ''} placeholder="e.g. Florida State" /></label>
+            <label>Status<select name="commitStatus" defaultValue={p.commitStatus ?? 'Committed'}><option>Committed</option><option>Signed</option><option>Decommitted</option></select></label>
+            <button className="btn">Save</button>
           </form></div>}
         {!p.claimed && <div className="card"><h2>Is this you?</h2>
           <p className="sub">Players and parents can claim this profile to add highlights, a GPA and recruiting contact, and choose to show a full name. An admin checks each request.</p>
