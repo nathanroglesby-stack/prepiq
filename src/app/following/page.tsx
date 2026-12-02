@@ -29,7 +29,7 @@ export default async function Following() {
       <div className="grid2">{follows.map(({ school: t }) => {
         const mine = games.filter((g) => g.homeId === t.id || g.awayId === t.id);
         const since = upcomingSince();
-        const next = mine.find((g) => g.status === 'SCHEDULED' && g.date >= since);
+        const next = mine.find((g) => g.status === 'LIVE') ?? mine.find((g) => g.status === 'SCHEDULED' && g.date >= since);
         const last = [...mine].reverse().find((g) => g.status === 'FINAL');
         const line = (g: (typeof mine)[number]) => { const home = g.homeId === t.id; const opp = home ? g.away : g.home; return `${home ? 'vs' : 'at'} ${opp.name}`; };
         return (
