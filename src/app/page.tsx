@@ -16,8 +16,8 @@ const BLURB: Record<Sport, string> = {
 };
 const LINKS: Record<Sport, [string, string][]> = {
   football: [['/football', 'Scores'], ['/teams', 'Rankings'], ['/playoffs', 'Playoffs'], ['/recruits', 'Recruits']],
-  'boys-soccer': [['/soccer/boys', 'Scores'], ['/soccer/boys/teams', 'Rankings & teams']],
-  'girls-soccer': [['/soccer/girls', 'Scores'], ['/soccer/girls/teams', 'Rankings & teams']],
+  'boys-soccer': [['/soccer/boys', 'Scores'], ['/soccer/boys/teams', 'Rankings'], ['/soccer/boys/playoffs', 'Playoffs'], ['/soccer/boys/recruits', 'Recruits']],
+  'girls-soccer': [['/soccer/girls', 'Scores'], ['/soccer/girls/teams', 'Rankings'], ['/soccer/girls/playoffs', 'Playoffs'], ['/soccer/girls/recruits', 'Recruits']],
 };
 
 export default async function Home() {
