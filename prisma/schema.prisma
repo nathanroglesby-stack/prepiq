@@ -43,6 +43,7 @@ enum RatingService {
 model School {
   id             String        @id @default(cuid())
   slug           String        @unique
+  sport          String        @default("football") // football | boys-soccer | girls-soccer (each program is its own team row)
   name           String
   city           String
   county         String?
@@ -65,6 +66,7 @@ model School {
 
   @@index([county])
   @@index([classification])
+  @@index([sport])
 }
 
 model TeamSeason {
@@ -90,6 +92,7 @@ model TeamSeason {
 
 model Game {
   id         String      @id @default(cuid())
+  sport      String      @default("football")
   season     Int
   date       DateTime
   home       School      @relation("home", fields: [homeId], references: [id])
@@ -112,6 +115,7 @@ model Game {
   updatedAt  DateTime    @updatedAt
 
   @@index([season, date])
+  @@index([sport, date])
 }
 
 model Player {
@@ -178,6 +182,15 @@ model PlayerSeasonStat {
   tackles   Float   @default(0)
   sacks     Float   @default(0)
   ints      Int     @default(0)
+  // soccer
+  goals     Int     @default(0)
+  assists   Int     @default(0)
+  points    Int     @default(0)
+  shots     Int     @default(0)
+  sog       Int     @default(0)
+  goalsAgainst Int  @default(0)
+  saves     Int     @default(0)
+  shutouts  Int     @default(0)
 
   @@unique([playerId, season])
 }
@@ -300,6 +313,8 @@ model GameEvent {
   awayScore Int
   quarter   Int
   label     String
+  playerId  String?  // soccer: goal scorer picked by the scorekeeper
+  playerName String?
   userId    String?
   createdAt DateTime @default(now())
 
