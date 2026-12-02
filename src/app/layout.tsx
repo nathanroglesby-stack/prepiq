@@ -25,11 +25,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link className="logo" href="/">Prep<b>IQ</b></Link>
           <nav className="nav" aria-label="Main">
             <SportNav />
+            {(role === 'COACH' || role === 'ADMIN') && <Link href="/coach">Coach</Link>}
             {role === 'ADMIN' && <Link href="/admin">Admin</Link>}
             {session && <Link href="/following">My teams</Link>}
             {session && <Link href="/notifications" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} className="bell">🔔{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</Link>}
             {session ? <Link href="/account">Account</Link> : <Link href="/login">Sign in</Link>}
           </nav>
+          <form action="/search" className="hsearch" role="search"><input name="q" placeholder="Search teams & players" aria-label="Search teams and players" /></form>
         </header>
         <SportBar />
         <main>{children}</main>
