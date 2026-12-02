@@ -66,3 +66,8 @@ footer{background:var(--turf2);color:#CFE2D5;font-size:14px}
 .sponsor{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border:1px dashed var(--line);border-radius:12px;text-decoration:none;color:inherit;background:#fff}
 .sponsor:hover{border-style:solid}
 .hsearch{display:flex}.hsearch input{width:170px;border-radius:8px;border:0;padding:8px 10px;font:inherit}
+.pollopt{position:relative;display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(90deg,#1B7F3B22 var(--pct),transparent var(--pct));cursor:pointer;font:inherit;color:inherit}
+.pollopt[aria-pressed=true]{border-color:var(--turf);border-width:2px}
+.pollopt:disabled{cursor:default}
+.photos{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.photos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block}

@@ -6,6 +6,8 @@ import { periodLabel } from '@/lib/live';
 import { SPORTS, type Sport } from '@/lib/sport';
 import LiveRefresh from '@/components/LiveRefresh';
 import { TodayScores } from '@/components/TodayScores';
+import { PollCard } from '@/components/PollCard';
+import { auth } from '@/auth';
 import { counties } from '@/lib/queries';
 
 export const revalidate = 60;
@@ -31,6 +33,12 @@ export default async function Home() {
     prisma.game.count({ where: { sport, status: 'SCHEDULED', date: { gte: upcomingSince(), lt: new Date(Date.now() + 7 * 86400_000) } } }),
   ])));
   const countyList = await counties();
+  const session = await auth();
+  const polls = await prisma.poll.findMany({ include: { options: { include: { _count: { select: { votes: true } } } } }, orderBy: { createdAt: 'desc' }, take: 10 });
+  const openPoll = polls.find((p) => p.closesAt.getTime() > Date.now());
+  const potw = polls.find((p) => p.kind === 'POTW' && p.closesAt.getTime() <= Date.now());
+  const potwWinner = potw ? [...potw.options].sort((a, b) => b._count.votes - a._count.votes)[0] : null;
+  const myVote = openPoll && session?.user ? (await prisma.pollVote.findUnique({ where: { pollId_userId: { pollId: openPoll.id, userId: session.user.id } } }))?.optionId : null;
   const [live, recent, recs, boysScorers, girlsScorers, teamCounts] = await Promise.all([
     prisma.game.findMany({ where: { status: 'LIVE' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
     prisma.game.findMany({ where: { season: SEASON, status: 'FINAL', date: { lte: new Date() } }, include: { home: true, away: true }, orderBy: { date: 'desc' }, take: 12 }),
@@ -54,6 +62,12 @@ export default async function Home() {
         </form>
       </div></section>
       <TodayScores />
+      <section className="band"><div className="wrap" style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+        <div className="card"><h2>🎯 Pick&apos;em</h2><p>Pick this week&apos;s winners and climb the statewide leaderboard.</p><p><Link className="btn" href="/pickem">Make your picks →</Link></p>
+          <p className="sub"><Link href="/commits">College commitment tracker</Link> · <Link href="/champions">State champions</Link> · <Link href="/polls">Polls</Link></p></div>
+        {potwWinner && potwWinner._count.votes > 0 && <div className="card"><h2>⭐ Player of the Week</h2><p style={{ fontSize: 20 }}><b>{potwWinner.playerId ? <Link href={`/players/${potwWinner.playerId}`}>{potwWinner.label}</Link> : potwWinner.label}</b></p><p className="sub">{potw!.question} · fan vote</p></div>}
+        {openPoll && <PollCard poll={openPoll} myVote={myVote} signedIn={!!session?.user} />}
+      </div></section>
 
       {!!live.length && <section className="band"><div className="wrap">
         <LiveRefresh />
