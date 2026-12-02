@@ -16,12 +16,13 @@ export function splitRound(round: string | null | undefined): { division: string
 }
 
 export async function counties(): Promise<string[]> {
-  const rows = await prisma.school.findMany({ where: { county: { not: null } }, select: { county: true }, distinct: ['county'], orderBy: { county: 'asc' } });
+  const rows = await prisma.school.findMany({ where: { county: { not: null }, sport: 'football' }, select: { county: true }, distinct: ['county'], orderBy: { county: 'asc' } });
   return rows.map((r) => r.county as string);
 }
 
-export async function rankedTeams(opts: { cls?: string; county?: string; q?: string; take?: number; skip?: number }) {
-  const where: any = { season: SEASON, school: {} };
+export async function rankedTeams(opts: { cls?: string; county?: string; q?: string; take?: number; skip?: number; sport?: string; district?: string }) {
+  const where: any = { season: SEASON, school: { sport: opts.sport ?? 'football' } };
+  if (opts.district) where.school.district = opts.district;
   if (opts.cls === 'SSAA') where.school.association = 'SSAA';
   else if (opts.cls === 'Independent') where.school.association = 'INDEPENDENT';
   else if (opts.cls) where.school.classification = opts.cls;

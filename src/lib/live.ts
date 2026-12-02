@@ -1,5 +1,6 @@
 /* Shared helpers for sideline (live) scoring. */
 import { prisma } from '@/lib/db';
+import { isSoccer } from '@/lib/sport';
 
 export const SCORE_KINDS = {
   TD: { points: 6, label: 'Touchdown', notify: true },
@@ -8,11 +9,26 @@ export const SCORE_KINDS = {
   TWO: { points: 2, label: '2-point conversion', notify: true },
   PAT: { points: 1, label: 'Extra point', notify: false },
 } as const;
-export type ScoreKind = keyof typeof SCORE_KINDS;
+export const SOCCER_KINDS = {
+  GOAL: { points: 1, label: 'Goal', notify: true },
+  PK: { points: 1, label: 'Penalty kick goal', notify: true },
+  OG: { points: 1, label: 'Own goal (credited)', notify: true },
+} as const;
+export type ScoreKind = keyof typeof SCORE_KINDS | keyof typeof SOCCER_KINDS;
+export const kindsFor = (sport: string) => (isSoccer(sport) ? SOCCER_KINDS : SCORE_KINDS) as Record<string, { points: number; label: string; notify: boolean }>;
 
-export function periodLabel(q: number | null | undefined) {
+/** Football: Q1–Q4 then OT. Soccer: 1st half, 2nd half, OT1, OT2, then penalty kicks. */
+export function periodLabel(q: number | null | undefined, sport = 'football') {
   if (!q) return '';
+  if (isSoccer(sport)) return q === 1 ? '1st half' : q === 2 ? '2nd half' : q === 3 ? 'OT1' : q === 4 ? 'OT2' : 'PKs';
   return q <= 4 ? `Q${q}` : q === 5 ? 'OT' : `${q - 4}OT`;
+}
+/** Number of regulation periods; anything above it is overtime. */
+export const regPeriods = (sport: string) => (isSoccer(sport) ? 2 : 4);
+export const startLabel = (sport: string) => (isSoccer(sport) ? 'Kickoff' : 'Kickoff');
+export function nextPeriodLabel(q: number, sport: string) {
+  if (isSoccer(sport)) return q === 1 ? 'Halftime' : q === 2 ? 'Go to overtime' : q === 3 ? 'Second OT' : q === 4 ? 'Penalty kicks' : 'Next';
+  return q === 1 ? 'End Q1' : q === 2 ? 'Halftime' : q === 3 ? 'End Q3' : q === 4 ? 'Go to overtime' : 'Next OT period';
 }
 
 /** Admins can score any game; coaches can score games involving their school. Checked against the
