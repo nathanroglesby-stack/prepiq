@@ -8,6 +8,7 @@ import { FollowButton } from '@/components/FollowButton';
 import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
 import LiveRefresh from '@/components/LiveRefresh';
+import { SportMarker } from '@/components/SportNav';
 import type { PlayerSeasonStat } from '@prisma/client';
 import { isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
 
@@ -65,6 +66,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         <p style={{ margin: 0 }}><Link href={SPORTS[sportOf(school.sport)].home} style={{ color: '#fff', fontWeight: 700 }}>{SPORTS[sportOf(school.sport)].icon} {sportLabel(school.sport)}</Link> · {school.city}, FL{school.county ? ` · ${school.county} County` : ''} · {school.district ?? school.classification ?? school.association}{school.headCoach ? ` · Head coach ${school.headCoach}` : ''}</p>
         <h1>{school.name}{school.mascot ? ` ${school.mascot}` : ''}</h1>
         {anyLive && <LiveRefresh />}
+        <SportMarker sport={school.sport} />
         {!!siblings.length && <p className="sub" style={{ color: '#D9EADF', margin: 0 }}>Also: {siblings.map((x, i) => <span key={x.slug}>{i ? ' · ' : ''}<Link style={{ color: '#fff' }} href={`/teams/${x.slug}`}>{sportLabel(x.sport)}</Link></span>)}</p>}
         <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} /></p>
         <div className="kpis">{[
