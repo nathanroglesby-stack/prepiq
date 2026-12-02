@@ -5,6 +5,8 @@ import { playerName, record } from '@/lib/names';
 import { periodLabel } from '@/lib/live';
 import { SPORTS, type Sport } from '@/lib/sport';
 import LiveRefresh from '@/components/LiveRefresh';
+import { TodayScores } from '@/components/TodayScores';
+import { counties } from '@/lib/queries';
 
 export const revalidate = 60;
 const ET = 'America/New_York';
@@ -28,6 +30,7 @@ export default async function Home() {
     prisma.game.count({ where: { sport, date: { gte: dayStart, lt: dayEnd } } }),
     prisma.game.count({ where: { sport, status: 'SCHEDULED', date: { gte: upcomingSince(), lt: new Date(Date.now() + 7 * 86400_000) } } }),
   ])));
+  const countyList = await counties();
   const [live, recent, recs, boysScorers, girlsScorers, teamCounts] = await Promise.all([
     prisma.game.findMany({ where: { status: 'LIVE' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
     prisma.game.findMany({ where: { season: SEASON, status: 'FINAL', date: { lte: new Date() } }, include: { home: true, away: true }, orderBy: { date: 'desc' }, take: 12 }),
@@ -43,7 +46,14 @@ export default async function Home() {
         <h1>Florida high school sports</h1>
         <p>Scores, schedules, rankings, rosters, stats and recruits for {teamsIn('football') + teamsIn('boys-soccer') + teamsIn('girls-soccer')} Florida varsity teams. Pick a sport, or follow your team for live alerts.</p>
         <div className="chips">{SPORT_KEYS.map((s) => <Link key={s} className="chip" href={SPORTS[s].home} style={{ background: '#ffffff1a', color: '#fff', fontSize: 17 }}>{SPORTS[s].icon} {SPORTS[s].label}</Link>)}</div>
+        <form action="/county/go" className="form" style={{ display: 'flex', gap: 10, alignItems: 'end', maxWidth: 520, marginTop: 12 }}>
+          <label style={{ flex: 1, color: '#fff' }}>Your county
+            <select name="c" defaultValue=""><option value="" disabled>Pick a county…</option>{countyList.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          </label>
+          <button className="btn">Go</button>
+        </form>
       </div></section>
+      <TodayScores />
 
       {!!live.length && <section className="band"><div className="wrap">
         <LiveRefresh />
