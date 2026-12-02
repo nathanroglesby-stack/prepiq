@@ -342,6 +342,8 @@ async function seedSoccer() {
         classYear: grade && grade >= 6 && grade <= 12 ? 2039 - Number(grade) : null, jersey: jersey || null });
       if (Array.isArray(st)) {
         const [games, goals, assists, points, shots, sog, goalsAgainst, saves, shutouts] = st;
+        // Skip obviously mis-keyed stat lines (more than 5 goals or assists per game played).
+        if (goals > Math.max(games, 1) * 5 || assists > Math.max(games, 1) * 5) continue;
         stats.push({ playerId: id, season: SEASON, games, goals, assists, points: points || goals * 2 + assists, shots, sog, goalsAgainst, saves, shutouts });
         const cls = grade ? ({ 9: 'Fr', 10: 'So', 11: 'Jr', 12: 'Sr' } as Record<number, string>)[grade] ?? '' : '';
         if (goals > (top.get(schoolId)?.[1] ?? 0)) top.set(schoolId, [`${init}. ${last}|${cls}|${goals}`, goals]);
