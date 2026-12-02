@@ -23,7 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <header className="top">
           <Link className="logo" href="/">Prep<b>IQ</b></Link>
           <nav className="nav" aria-label="Main">
-            <Link href="/">Scores</Link>
+            <Link href="/football">Football</Link>
             <Link href="/teams">Teams</Link>
             <Link href="/recruits">Recruits</Link>
             <Link href="/playoffs">Playoffs</Link>
@@ -36,7 +36,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </nav>
         </header>
         <nav className="sportbar" aria-label="Sport">
-          <Link href="/">🏈 Football</Link>
+          <Link href="/">🏠 All sports</Link>
+          <Link href="/football">🏈 Football</Link>
           <Link href="/soccer/boys">⚽ Boys soccer</Link>
           <Link href="/soccer/girls">⚽ Girls soccer</Link>
         </nav>
