@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { notifyFollowers } from '@/lib/notify';
-import { SCORE_KINDS, type ScoreKind, canScore, periodLabel } from '@/lib/live';
+import { canScore, kindsFor, periodLabel, regPeriods } from '@/lib/live';
+import { isSoccer } from '@/lib/sport';
 
 async function load(gameId: string) {
   const session = await auth();
@@ -15,7 +16,7 @@ type G = Awaited<ReturnType<typeof load>>['game'];
 
 function refresh(g: G) {
   revalidatePath('/'); revalidatePath(`/games/${g.id}`); revalidatePath(`/games/${g.id}/live`);
-  revalidatePath(`/teams/${g.home.slug}`); revalidatePath(`/teams/${g.away.slug}`); revalidatePath('/playoffs');
+  revalidatePath(`/teams/${g.home.slug}`); revalidatePath(`/teams/${g.away.slug}`); revalidatePath('/playoffs'); revalidatePath('/soccer/boys'); revalidatePath('/soccer/girls');
 }
 const line = (g: G, hs: number, as: number) => `${g.away.name} ${as}, ${g.home.name} ${hs}`;
 const alert = (g: G, title: string, body: string) => notifyFollowers(prisma, [g.homeId, g.awayId], { title, body, url: `/games/${g.id}` });
@@ -25,22 +26,26 @@ export async function startGame(form: FormData) {
   if (g.status !== 'SCHEDULED') return;
   await prisma.game.update({ where: { id: g.id }, data: { status: 'LIVE', homeScore: 0, awayScore: 0, quarter: 1, liveUpdatedAt: new Date() } });
   await prisma.gameEvent.create({ data: { gameId: g.id, type: 'KICKOFF', homeScore: 0, awayScore: 0, quarter: 1, label: 'Kickoff', userId } });
-  await alert(g, `🏈 Kickoff: ${g.away.name} at ${g.home.name}`, `${g.round ?? 'Game'} is underway${g.streamUrl ? ' · watch live on NFHS Network' : ''}`);
+  await alert(g, `${isSoccer(g.sport) ? '⚽' : '🏈'} Kickoff: ${g.away.name} at ${g.home.name}`, `${g.round ?? 'Game'} is underway${g.streamUrl ? ' · watch live on NFHS Network' : ''}`);
   refresh(g);
 }
 
 export async function addScore(form: FormData) {
   const { game: g, userId } = await load(String(form.get('gameId')));
   if (g.status !== 'LIVE') return;
-  const kind = String(form.get('kind')) as ScoreKind;
-  const k = SCORE_KINDS[kind]; if (!k) return;
+  const kind = String(form.get('kind'));
+  const k = kindsFor(g.sport)[kind]; if (!k) return;
   const side = String(form.get('side')) === 'home' ? 'home' : 'away';
   const team = side === 'home' ? g.home : g.away;
+  // Soccer: optional goal scorer from the team's roster.
+  const pid = String(form.get('playerId') ?? '');
+  const scorer = pid ? await prisma.player.findFirst({ where: { id: pid, schoolId: team.id } }) : null;
+  const who = scorer ? `${scorer.firstName[0]}. ${scorer.lastName}` : null;
   const hs = (g.homeScore ?? 0) + (side === 'home' ? k.points : 0);
   const as = (g.awayScore ?? 0) + (side === 'away' ? k.points : 0);
   await prisma.game.update({ where: { id: g.id }, data: { homeScore: hs, awayScore: as, liveUpdatedAt: new Date() } });
-  await prisma.gameEvent.create({ data: { gameId: g.id, type: 'SCORE', kind, schoolId: team.id, points: k.points, homeScore: hs, awayScore: as, quarter: g.quarter ?? 1, label: `${team.name} ${k.label.toLowerCase()}`, userId } });
-  if (k.notify) await alert(g, `${team.name} ${k.label.toLowerCase()}! ${line(g, hs, as)}`, `${periodLabel(g.quarter)} · ${g.round ?? 'Live'}`);
+  await prisma.gameEvent.create({ data: { gameId: g.id, type: 'SCORE', kind, schoolId: team.id, points: k.points, homeScore: hs, awayScore: as, quarter: g.quarter ?? 1, label: `${team.name} ${k.label.toLowerCase()}${who ? ` — ${who}` : ''}`, playerId: scorer?.id ?? null, playerName: who, userId } });
+  if (k.notify) await alert(g, `${isSoccer(g.sport) ? '⚽ ' : ''}${team.name} ${k.label.toLowerCase()}${who ? ` (${who})` : ''}! ${line(g, hs, as)}`, `${periodLabel(g.quarter, g.sport)} · ${g.round ?? 'Live'}`);
   refresh(g);
 }
 
@@ -48,11 +53,13 @@ export async function nextPeriod(form: FormData) {
   const { game: g, userId } = await load(String(form.get('gameId')));
   if (g.status !== 'LIVE') return;
   const q = (g.quarter ?? 1) + 1;
-  const label = q === 3 ? 'Halftime' : q <= 4 ? `End of ${periodLabel(q - 1)}` : `End of regulation — ${periodLabel(q)}`;
-  await prisma.game.update({ where: { id: g.id }, data: { quarter: q, overtime: q > 4, liveUpdatedAt: new Date() } });
+  const reg = regPeriods(g.sport); const half = reg / 2 + 1;
+  const label = q === half ? 'Halftime' : q <= reg ? `End of ${periodLabel(q - 1, g.sport)}` : q === reg + 1 ? `End of regulation — ${periodLabel(q, g.sport)}` : periodLabel(q, g.sport);
+  await prisma.game.update({ where: { id: g.id }, data: { quarter: q, overtime: q > reg, liveUpdatedAt: new Date() } });
   await prisma.gameEvent.create({ data: { gameId: g.id, type: 'PERIOD', homeScore: g.homeScore ?? 0, awayScore: g.awayScore ?? 0, quarter: q, label, userId } });
-  if (q === 3) await alert(g, `Halftime: ${line(g, g.homeScore ?? 0, g.awayScore ?? 0)}`, g.round ?? 'Live');
-  if (q === 5) await alert(g, `Overtime! ${line(g, g.homeScore ?? 0, g.awayScore ?? 0)}`, g.round ?? 'Live');
+  if (q === half) await alert(g, `Halftime: ${line(g, g.homeScore ?? 0, g.awayScore ?? 0)}`, g.round ?? 'Live');
+  if (q === reg + 1) await alert(g, `Overtime! ${line(g, g.homeScore ?? 0, g.awayScore ?? 0)}`, g.round ?? 'Live');
+  if (isSoccer(g.sport) && q === 5) await alert(g, `Penalty kicks! ${line(g, g.homeScore ?? 0, g.awayScore ?? 0)}`, g.round ?? 'Live');
   refresh(g);
 }
 
@@ -60,9 +67,10 @@ export async function endGame(form: FormData) {
   const { game: g, userId } = await load(String(form.get('gameId')));
   if (g.status !== 'LIVE') return;
   const hs = g.homeScore ?? 0, as = g.awayScore ?? 0;
+  const ot = (g.quarter ?? 1) > regPeriods(g.sport);
   await prisma.game.update({ where: { id: g.id }, data: { status: 'FINAL', liveUpdatedAt: new Date() } });
-  await prisma.gameEvent.create({ data: { gameId: g.id, type: 'FINAL', homeScore: hs, awayScore: as, quarter: g.quarter ?? 4, label: `Final${(g.quarter ?? 4) > 4 ? ' (OT)' : ''}`, userId } });
-  await alert(g, `Final${(g.quarter ?? 4) > 4 ? ' (OT)' : ''}: ${line(g, hs, as)}`, g.round ?? 'Final score');
+  await prisma.gameEvent.create({ data: { gameId: g.id, type: 'FINAL', homeScore: hs, awayScore: as, quarter: g.quarter ?? 1, label: `Final${ot ? ' (OT)' : ''}`, userId } });
+  await alert(g, `Final${ot ? ' (OT)' : ''}: ${line(g, hs, as)}`, g.round ?? 'Final score');
   refresh(g);
 }
 
@@ -77,7 +85,7 @@ export async function undoLast(form: FormData) {
     await prisma.game.update({ where: { id: g.id }, data: { status: 'SCHEDULED', homeScore: null, awayScore: null, quarter: null } });
   } else {
     await prisma.game.update({ where: { id: g.id }, data: {
-      status: 'LIVE', homeScore: prev?.homeScore ?? 0, awayScore: prev?.awayScore ?? 0, quarter: prev?.quarter ?? 1, overtime: (prev?.quarter ?? 1) > 4, liveUpdatedAt: new Date(),
+      status: 'LIVE', homeScore: prev?.homeScore ?? 0, awayScore: prev?.awayScore ?? 0, quarter: prev?.quarter ?? 1, overtime: (prev?.quarter ?? 1) > regPeriods(g.sport), liveUpdatedAt: new Date(),
     } });
   }
   refresh(g);
