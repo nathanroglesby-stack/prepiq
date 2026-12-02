@@ -12,8 +12,8 @@ const hits = new Map<string, number[]>(); // simple per-IP limit: 10 questions /
 
 async function context() {
   const [teams, games, players] = await Promise.all([
-    prisma.teamSeason.findMany({ where: { season: SEASON }, include: { school: true }, orderBy: [{ stateRank: { sort: 'asc', nulls: 'last' } }], take: 600 }),
-    prisma.game.findMany({ where: { season: SEASON }, include: { home: true, away: true }, orderBy: { date: 'desc' }, take: 400 }),
+    prisma.teamSeason.findMany({ where: { season: SEASON, school: { sport: 'football' } }, include: { school: true }, orderBy: [{ stateRank: { sort: 'asc', nulls: 'last' } }], take: 600 }),
+    prisma.game.findMany({ where: { season: SEASON, sport: 'football' }, include: { home: true, away: true }, orderBy: { date: 'desc' }, take: 400 }),
     prisma.player.findMany({ where: { ratings: { some: { service: 'INDUSTRY' } } }, include: { ratings: true, school: true }, take: 300 }),
   ]);
   const t = teams.map((s) => [s.stateRank ?? '-', s.school.name, s.school.city, s.school.county ?? '', record(s), s.school.classification ?? s.school.association, s.school.district ?? '', s.districtRecord ?? '', s.school.headCoach ?? '', leader(s.topPasser, ' pass TD'), leader(s.topRusher, ' rush yds/g')].join(' | '));
