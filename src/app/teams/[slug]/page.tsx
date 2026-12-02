@@ -9,6 +9,7 @@ import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
 import LiveRefresh from '@/components/LiveRefresh';
 import type { PlayerSeasonStat } from '@prisma/client';
+import { isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
 
 type Col = [string, (s: PlayerSeasonStat) => string | number];
 const STAT_TABLES: { title: string; has: (s: PlayerSeasonStat) => boolean; sort: (s: PlayerSeasonStat) => number; cols: Col[] }[] = [
@@ -17,10 +18,14 @@ const STAT_TABLES: { title: string; has: (s: PlayerSeasonStat) => boolean; sort:
   { title: 'Receiving', has: (s) => s.rec > 0, sort: (s) => s.recYds, cols: [['GP', (s) => s.games], ['Rec', (s) => s.rec], ['Yds', (s) => s.recYds], ['TD', (s) => s.recTd]] },
   { title: 'Defense', has: (s) => s.tackles > 0 || s.sacks > 0 || s.ints > 0, sort: (s) => s.tackles, cols: [['GP', (s) => s.games], ['Tackles', (s) => s.tackles], ['Sacks', (s) => s.sacks], ['Int', (s) => s.ints]] },
 ];
+const SOCCER_TABLES: typeof STAT_TABLES = [
+  { title: 'Scoring', has: (s) => s.goals > 0 || s.assists > 0 || s.shots > 0, sort: (s) => s.points * 100 + s.goals, cols: [['GP', (s) => s.games], ['G', (s) => s.goals], ['A', (s) => s.assists], ['Pts', (s) => s.points], ['Shots', (s) => s.shots || '—'], ['SOG', (s) => s.sog || '—']] },
+  { title: 'Goalkeeping', has: (s) => s.saves > 0 || s.goalsAgainst > 0 || s.shutouts > 0, sort: (s) => s.saves, cols: [['GP', (s) => s.games], ['Saves', (s) => s.saves], ['GA', (s) => s.goalsAgainst], ['Save %', (s) => (s.saves + s.goalsAgainst ? (s.saves / (s.saves + s.goalsAgainst)).toFixed(3).replace(/^0/, '') : '—')], ['SO', (s) => s.shutouts]] },
+];
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const s = await prisma.school.findUnique({ where: { slug: (await params).slug } });
-  return { title: s ? `${s.name} football` : 'Team' };
+  return { title: s ? `${s.name} ${sportLabel(s.sport).toLowerCase()}` : 'Team' };
 }
 
 export default async function TeamPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -42,6 +47,8 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
     session?.user ? prisma.follow.findUnique({ where: { userId_schoolId: { userId: session.user.id, schoolId: school.id } } }) : null,
   ]);
   const since = upcomingSince();
+  const soccer = isSoccer(school.sport);
+  const siblings = await prisma.school.findMany({ where: { name: school.name, city: school.city, state: 'FL', NOT: { id: school.id } }, select: { slug: true, sport: true } });
   const scorer = await canScore(session?.user?.id, { homeId: school.id, awayId: school.id });
   const anyLive = games.some((g) => g.status === 'LIVE');
   const s = school.seasons[0];
@@ -55,14 +62,15 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
   return (
     <>
       <section className="hero band" style={school.colorHex ? { borderBottom: `8px solid ${school.colorHex}` } : undefined}><div className="wrap">
-        <p style={{ margin: 0 }}>{school.city}, FL{school.county ? ` · ${school.county} County` : ''} · {school.district ?? school.classification ?? school.association}{school.headCoach ? ` · Head coach ${school.headCoach}` : ''}</p>
+        <p style={{ margin: 0 }}><Link href={SPORTS[sportOf(school.sport)].home} style={{ color: '#fff', fontWeight: 700 }}>{SPORTS[sportOf(school.sport)].icon} {sportLabel(school.sport)}</Link> · {school.city}, FL{school.county ? ` · ${school.county} County` : ''} · {school.district ?? school.classification ?? school.association}{school.headCoach ? ` · Head coach ${school.headCoach}` : ''}</p>
         <h1>{school.name}{school.mascot ? ` ${school.mascot}` : ''}</h1>
         {anyLive && <LiveRefresh />}
+        {!!siblings.length && <p className="sub" style={{ color: '#D9EADF', margin: 0 }}>Also: {siblings.map((x, i) => <span key={x.slug}>{i ? ' · ' : ''}<Link style={{ color: '#fff' }} href={`/teams/${x.slug}`}>{sportLabel(x.sport)}</Link></span>)}</p>}
         <p><FollowButton schoolId={school.id} following={!!mine} back={`/teams/${school.slug}`} count={followers} /></p>
         <div className="kpis">{[
-          ['Record', record(s)], ['State rank', s?.stateRank ? `No. ${s.stateRank}` : '—'],
+          ['Record', record(s)], [soccer ? 'PrepIQ rank' : 'State rank', s?.stateRank ? `No. ${s.stateRank}` : '—'],
           ['District', s?.districtRecord ? `${s.districtRecord}${s.districtFinish ? ` (${s.districtFinish})` : ''}` : '—'],
-          ['Points for / against', finals.length ? `${pf} / ${pa}` : '—'],
+          [soccer ? 'Goals for / against' : 'Points for / against', finals.length ? `${pf} / ${pa}` : '—'],
         ].map(([k, v]) => <div key={k} style={{ background: '#ffffff1a', borderRadius: 12, padding: '12px 16px' }}><div style={{ fontSize: 13, color: '#D9EADF' }}>{k}</div><div className="num" style={{ fontSize: 28 }}>{v}</div></div>)}</div>
       </div></section>
       <section className="band"><div className="wrap grid2">
@@ -72,7 +80,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
               const home = g.homeId === school.id; const opp = home ? g.away : g.home;
               const us = home ? g.homeScore : g.awayScore; const them = home ? g.awayScore : g.homeScore;
               const past = g.status !== 'FINAL' && g.date < since;
-              const res = g.status === 'LIVE' ? `LIVE ${us ?? 0}–${them ?? 0} ${periodLabel(g.quarter)}` : g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+              const res = g.status === 'LIVE' ? `LIVE ${us ?? 0}–${them ?? 0} ${periodLabel(g.quarter, school.sport)}` : g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}${g.overtime ? ' OT' : ''}` : past ? 'No score' : g.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
               return <tr key={g.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td><td className="r"><Link href={`/games/${g.id}`}><b>{res}</b></Link></td><td className="sub">{g.round}</td><td>{(g.streamUrl || (g.status !== 'FINAL' && !past)) && <Watch streamUrl={g.streamUrl} homeName={g.home.name} status={g.status === 'LIVE' ? 'SCHEDULED' : g.status} small />} {scorer && g.status !== 'FINAL' && Math.abs(g.date.getTime() - Date.now()) < 3 * 86400_000 && <Link className="watch alt sm" href={`/games/${g.id}/live`}>📋 Keep score</Link>}</td></tr>;
             })}</tbody></table> : <p className="sub">No games on file yet. Coaches can <Link href="/submit">submit scores</Link>.</p>}
         </div>
@@ -84,7 +92,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
       {!!withStats.length && <section className="band"><div className="wrap">
         <h2>{SEASON} player stats</h2>
         <div className="grid2">
-          {STAT_TABLES.map((tb) => {
+          {(soccer ? SOCCER_TABLES : STAT_TABLES).map((tb) => {
             const rows = withStats.filter((p) => tb.has(p.stats[0])).sort((a, b) => tb.sort(b.stats[0]) - tb.sort(a.stats[0]));
             if (!rows.length) return null;
             return (<div className="card scroll" key={tb.title}><h3>{tb.title}</h3><table>
@@ -96,8 +104,8 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
       </div></section>}
       {!!school.players.length && <section className="band"><div className="wrap">
         <div className="card scroll"><h2>Roster ({school.players.length})</h2><table>
-          <thead><tr><th className="r">#</th><th>Player</th><th>Pos</th><th>Class</th><th>Ht</th><th className="r">Wt</th></tr></thead>
-          <tbody>{roster.map((p) => <tr key={p.id}><td className="r num">{p.jersey ?? ''}</td><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link></td><td>{p.position ?? ''}</td><td>{p.classYear ?? ''}</td><td>{height(p.heightIn)}</td><td className="r">{p.weightLb ?? ''}</td></tr>)}</tbody>
+          <thead><tr><th className="r">#</th><th>Player</th><th>Pos</th><th>Class</th>{!soccer && <><th>Ht</th><th className="r">Wt</th></>}</tr></thead>
+          <tbody>{roster.map((p) => <tr key={p.id}><td className="r num">{p.jersey ?? ''}</td><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link></td><td>{p.position ?? ''}</td><td>{p.classYear ?? ''}</td>{!soccer && <><td>{height(p.heightIn)}</td><td className="r">{p.weightLb ?? ''}</td></>}</tr>)}</tbody>
         </table></div>
       </div></section>}
     </>
