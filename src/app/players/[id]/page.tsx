@@ -6,11 +6,17 @@ import { height, playerName, stars } from '@/lib/names';
 import { CommitTag, RatingCell } from '@/components/Rating';
 import { isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
+import { auth } from '@/auth';
+import { requestClaim, updateProfile } from './actions';
 
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
   const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
   if (!p) notFound();
   const ind = rating(p, 'INDUSTRY');
+  const session = await auth();
+  const owner = !!session?.user && (p.claimedById === session.user.id || session.user.role === 'ADMIN');
+  const pending = session?.user ? await prisma.claimRequest.findFirst({ where: { playerId: p.id, userId: session.user.id, status: 'PENDING' } }) : null;
+  const video = (u: string) => { const m = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{6,})/); return m ? `https://www.youtube.com/embed/${m[1]}` : null; };
   const soccer = isSoccer(p.school?.sport ?? p.sport);
   const goals = soccer ? await prisma.gameEvent.findMany({ where: { playerId: p.id }, orderBy: { createdAt: 'asc' } }) : [];
   const goalGames = goals.length ? await prisma.game.findMany({ where: { id: { in: [...new Set(goals.map((e) => e.gameId))] } }, include: { home: true, away: true } }) : [];
@@ -21,7 +27,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         <p style={{ margin: 0 }}>{p.school ? <Link href={`/teams/${p.school.slug}`}>{p.school.name} {sportLabel(p.school.sport).toLowerCase()}</Link> : p.schoolName}{p.jersey ? ` · #${p.jersey}` : ''} · {p.position} · Class of {p.classYear}</p>
         <SportMarker sport={p.school?.sport ?? p.sport} />
         <h1>{playerName(p)}</h1>
-        <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : ''].filter(Boolean).join(' · ')}</p>
+        <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : '', p.gpa ? `GPA ${p.gpa}` : ''].filter(Boolean).join(' · ')}</p>
+        {p.claimed && <p className="sub" style={{ color: '#D9EADF' }}>✓ Profile managed by the {p.claimedById ? 'player or family' : 'school'}</p>}
         {(!soccer || p.commitment || p.ratings.length > 0) && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
       </div></section>
       <section className="band"><div className="wrap grid2">
@@ -36,6 +43,12 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           <tr><td>247Sports</td><td className="r"><RatingCell r={rating(p, 'SPORTS247')} /></td></tr>
           <tr><td>Industry composite</td><td className="r">{ind ? <><b>{ind.rating.toFixed(2)}</b><div className="sub">FL No. {ind.stateRank} · Natl No. {ind.natRank}</div></> : <span className="sub">Not rated</span>}</td></tr>
         </tbody></table></div>}
+        {(p.bio || p.highlightUrl || p.contactEmail) && <div className="card" style={{ gridColumn: '1 / -1' }}><h2>About</h2>
+          {p.bio && <p style={{ whiteSpace: 'pre-line' }}>{p.bio}</p>}
+          {p.highlightUrl && (video(p.highlightUrl) ? <div style={{ position: 'relative', paddingTop: '56.25%' }}><iframe src={video(p.highlightUrl)!} title="Highlights" allowFullScreen style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, borderRadius: 12 }} /></div>
+            : <p><a href={p.highlightUrl} target="_blank" rel="noopener nofollow">▶ Watch highlights</a></p>)}
+          {p.contactEmail && <p className="sub">Recruiting contact: <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a></p>}
+        </div>}
         {p.stats.map((s) => (
           <div className="card" key={s.id}><h2>{soccer ? `${s.season}-${String(s.season + 1).slice(2)}` : s.season} season</h2><div className="kpis">{[
             ...(soccer ? [['Games', s.games], ['Goals', s.goals], ['Assists', s.assists], ['Points', s.points], ['Shots', s.shots], ['On goal', s.sog], ['Saves', s.saves], ['Goals against', s.goalsAgainst], ['Shutouts', s.shutouts]]
@@ -43,22 +56,43 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           ].filter(([, v]) => v).map(([k, v]) => <div key={k as string}><div className="sub">{k}</div><div className="num" style={{ fontSize: 28 }}>{v as number}</div></div>)}</div></div>
         ))}
         {!!log.length && <div className="card scroll" style={{ gridColumn: '1 / -1' }}><h2>Game log</h2><table>
-          <thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th><th className="r">Pass</th><th className="r">Rush</th><th className="r">Rec</th><th className="r">Tkl</th><th className="r">Sck</th><th className="r">Int</th></tr></thead>
+          <thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th>{soccer ? <><th className="r">G</th><th className="r">A</th><th className="r">Saves</th></> : <><th className="r">Pass</th><th className="r">Rush</th><th className="r">Rec</th><th className="r">Tkl</th><th className="r">Sck</th><th className="r">Int</th></>}</tr></thead>
           <tbody>{log.map((l) => { const g = l.game; const home = g.homeId === l.schoolId; const opp = home ? g.away : g.home;
             const us = home ? g.homeScore : g.awayScore, them = home ? g.awayScore : g.homeScore;
             return <tr key={l.id}>
               <td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td>
               <td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td>
               <td className="r"><Link href={`/games/${g.id}`}>{g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}` : 'Box'}</Link></td>
+              {soccer ? <><td className="r">{l.goals || '—'}</td><td className="r">{l.assists || '—'}</td><td className="r">{l.saves || '—'}</td></> : <>
               <td className="r">{l.passAtt ? `${l.passComp}/${l.passAtt}, ${l.passYds} yds, ${l.passTd} TD` : '—'}</td>
               <td className="r">{l.rushAtt ? `${l.rushAtt}-${l.rushYds}, ${l.rushTd} TD` : '—'}</td>
               <td className="r">{l.rec ? `${l.rec}-${l.recYds}, ${l.recTd} TD` : '—'}</td>
-              <td className="r">{l.tackles || '—'}</td><td className="r">{l.sacks || '—'}</td><td className="r">{l.ints || '—'}</td>
+              <td className="r">{l.tackles || '—'}</td><td className="r">{l.sacks || '—'}</td><td className="r">{l.ints || '—'}</td></>}
             </tr>; })}</tbody></table></div>}
         {!!goals.length && <div className="card scroll" style={{ gridColumn: '1 / -1' }}><h2>Goals scored (live on PrepIQ)</h2><table><tbody>
           {goals.map((e) => { const g = goalGames.find((x) => x.id === e.gameId); return g && <tr key={e.id}><td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td><td><Link href={`/games/${g.id}`}>{g.away.name} at {g.home.name}</Link></td><td>{e.kind === 'PK' ? 'Penalty kick' : 'Goal'}</td><td className="r sub">{e.awayScore}–{e.homeScore}</td></tr>; })}
         </tbody></table></div>}
-        {!p.claimed && <div className="card"><h2>Is this you?</h2><p className="sub">Players and parents can claim this profile to add highlights and choose to show a full name. Email the site admin from your school or family account to verify.</p></div>}
+        {owner && <div className="card" style={{ gridColumn: '1 / -1' }}><h2>Edit this profile</h2>
+          <form action={updateProfile} className="form" style={{ display: 'grid', gap: 10, maxWidth: 640 }}>
+            <input type="hidden" name="playerId" value={p.id} />
+            <label>First name to show<input name="displayFirstName" defaultValue={p.displayFirstName ?? ''} placeholder={`${p.firstName}…`} /></label>
+            <label style={{ flexDirection: 'row', gap: 8, alignItems: 'center', display: 'flex' }}><input type="checkbox" name="showFullName" defaultChecked={p.showFullName} style={{ width: 'auto' }} /> Show full name (otherwise &quot;{p.firstName[0]}. {p.lastName}&quot;)</label>
+            <label>Highlight video link (YouTube, Hudl…)<input name="highlightUrl" defaultValue={p.highlightUrl ?? ''} placeholder="https://" /></label>
+            <label>GPA<input name="gpa" defaultValue={p.gpa ?? ''} /></label>
+            <label>Recruiting contact email (shown publicly)<input name="contactEmail" defaultValue={p.contactEmail ?? ''} /></label>
+            <label>About<textarea name="bio" rows={4} defaultValue={p.bio ?? ''} /></label>
+            <button className="btn">Save profile</button>
+          </form></div>}
+        {!p.claimed && <div className="card"><h2>Is this you?</h2>
+          <p className="sub">Players and parents can claim this profile to add highlights, a GPA and recruiting contact, and choose to show a full name. An admin checks each request.</p>
+          {pending ? <p><b>Request sent.</b> <span className="sub">We&apos;ll review it soon.</span></p> : session?.user ? (
+            <form action={requestClaim} className="form" style={{ display: 'grid', gap: 10 }}>
+              <input type="hidden" name="playerId" value={p.id} />
+              <label>I am the<select name="relation" defaultValue="Player"><option>Player</option><option>Parent/guardian</option></select></label>
+              <label>Anything that helps us verify (school email, coach&apos;s name…)<textarea name="note" rows={3} /></label>
+              <button className="btn">Claim this profile</button>
+            </form>) : <p><Link className="btn" href={`/login?next=/players/${p.id}`}>Sign in to claim</Link></p>}
+        </div>}
       </div></section>
     </>
   );
