@@ -14,6 +14,8 @@ import { gamePreview, ET } from '@/lib/extras';
 import { ShareButton } from '@/components/ShareButton';
 import { SoccerBox } from '@/components/SoccerBox';
 import { SponsorSpot } from '@/components/Sponsor';
+import { GameChat } from '@/components/GameChat';
+import { uploadPhoto } from './photo-actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +37,9 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
     canScore(session?.user?.id, g),
     gamePreview(g),
   ]);
+  const admin = session?.user?.role === 'ADMIN';
+  const photos = await prisma.photo.findMany({ where: { gameId: g.id, OR: [{ approved: true }, ...(session?.user ? [{ userId: session.user.id }] : [])] }, orderBy: { createdAt: 'asc' } });
+  const uploads = !!process.env.BLOB_READ_WRITE_TOKEN;
   const coachOf = session?.user?.role === 'COACH' && (session.user.schoolId === g.homeId || session.user.schoolId === g.awayId);
   const short = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: ET });
   const form = (id: string, list: typeof preview.home) => list.map((x) => {
@@ -63,6 +68,7 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         {(g.status === 'FINAL' ? !!g.streamUrl : live || g.date >= upcomingSince()) && <p style={{ textAlign: 'center' }}><Watch streamUrl={g.streamUrl} homeName={g.home.name} status={live ? 'SCHEDULED' : g.status} /></p>}
         {scorer && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><Link className="btn" href={`/games/${g.id}/live`}>📋 Keep score from the sideline</Link></p>}
         {coachOf && <p style={{ textAlign: 'center' }}><Link className="btn ghost" style={{ background: '#fff' }} href={`/coach?game=${g.id}`}>✏️ Enter final score and box score</Link></p>}
+        {g.ticketUrl && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><a className="btn" href={g.ticketUrl} target="_blank" rel="noopener">🎟 Buy tickets</a></p>}
         <p style={{ textAlign: 'center' }}><ShareButton title={`${g.away.name} at ${g.home.name}`} path={`/games/${g.id}`} imagePath={`/games/${g.id}/opengraph-image`} /></p>
         {live && <LiveRefresh />}
         <SportMarker sport={g.sport} />
@@ -81,6 +87,21 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
             </div>))}</div>
           <h3>Head to head</h3>
           {preview.h2h.length ? <table><tbody>{preview.h2h.map((x) => <tr key={x.id}><td className="sub" style={{ width: 70 }}>{short(x.date)}</td><td><Link href={`/games/${x.id}`}>{x.away.name} {x.awayScore}, {x.home.name} {x.homeScore}</Link></td><td className="sub">{x.round}</td></tr>)}</tbody></table> : <p className="sub">These teams haven&apos;t met in the games PrepIQ has on file.</p>}
+        </div>
+      </div></section>
+      <section className="band"><div className="wrap grid2">
+        <GameChat gameId={g.id} signedIn={!!session?.user} admin={admin} />
+        <div className="card"><h2>📸 Photos ({photos.filter((p) => p.approved).length})</h2>
+          {!!photos.length && <div className="photos">{photos.map((p) => <figure key={p.id} style={{ margin: 0 }}><a href={p.url} target="_blank" rel="noopener"><img src={p.url} alt={p.caption ?? 'Game photo'} loading="lazy" /></a><figcaption className="sub">{p.caption}{!p.approved && ' · waiting for approval'}</figcaption></figure>)}</div>}
+          {!photos.length && <p className="sub">No photos yet.</p>}
+          {uploads ? (session?.user ? <form action={uploadPhoto} className="form" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+              <input type="hidden" name="gameId" value={g.id} />
+              <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic" required />
+              <input name="caption" maxLength={140} placeholder="Caption (optional)" />
+              <button className="btn">Upload photo</button>
+              <span className="sub">JPG, PNG or WebP up to 4 MB. Photos show after an admin approves them. Only post photos you took.</span>
+            </form> : <p className="sub"><Link href={`/login?next=/games/${g.id}`}>Sign in</Link> to add photos.</p>)
+            : <p className="sub">Photo uploads turn on once the site admin connects photo storage.</p>}
         </div>
       </div></section>
       {soccer && g.playerStats.length > 0 && <section className="band"><div className="wrap grid2">
