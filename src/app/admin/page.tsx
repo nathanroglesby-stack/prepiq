@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db';
 import { requireRole } from '@/auth';
 import { addSponsor, approveClaim, approveSubmission, deleteSponsor, rejectClaim, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl, toggleSponsor } from './actions';
 import { playerName } from '@/lib/names';
+import { closePoll, createPoll, createPotw } from '../polls/actions';
+import { reviewPhoto } from '../games/[id]/photo-actions';
 import { SEASON, upcomingSince } from '@/lib/queries';
 
 export const metadata = { title: 'Admin' };
@@ -11,6 +13,10 @@ export const dynamic = 'force-dynamic';
 export default async function Admin({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
   await requireRole('ADMIN');
   const { p } = await searchParams;
+  const [polls, photos] = await Promise.all([
+    prisma.poll.findMany({ where: { closesAt: { gt: new Date() } }, include: { _count: { select: { votes: true } } }, orderBy: { createdAt: 'desc' } }),
+    prisma.photo.findMany({ where: { approved: false }, include: { user: true }, orderBy: { createdAt: 'asc' }, take: 40 }),
+  ]);
   const [claims, sponsors] = await Promise.all([
     prisma.claimRequest.findMany({ where: { status: 'PENDING' }, include: { player: { include: { school: true } }, user: true }, orderBy: { createdAt: 'asc' } }),
     prisma.sponsor.findMany({ orderBy: { createdAt: 'desc' } }),
@@ -37,6 +43,26 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <td>{c.user.email}<div className="sub">{c.relation}{c.note ? ` · ${c.note}` : ''}</div></td>
           <td className="r"><form action={approveClaim.bind(null, c.id)} style={{ display: 'inline' }}><button className="btn">Approve</button></form> <form action={rejectClaim.bind(null, c.id)} style={{ display: 'inline' }}><button className="btn ghost">Reject</button></form></td>
         </tr>)}</tbody></table> : <p className="sub">No claim requests waiting. Check the requester before approving (for example, a school or family email that matches).</p>}
+      </div>
+      <div className="card scroll"><h2>Photos waiting ({photos.length})</h2>
+        {photos.length ? <div className="photos">{photos.map((ph) => <figure key={ph.id} style={{ margin: 0 }}><a href={ph.url} target="_blank" rel="noopener"><img src={ph.url} alt={ph.caption ?? 'Photo'} /></a>
+          <figcaption className="sub">{ph.caption} · {ph.user.email} · <Link href={`/games/${ph.gameId}`}>game</Link></figcaption>
+          <form action={reviewPhoto} style={{ display: 'flex', gap: 6 }}><input type="hidden" name="photoId" value={ph.id} /><button className="btn" name="approve" value="1">Approve</button><button className="btn ghost" name="approve" value="0">Delete</button></form>
+        </figure>)}</div> : <p className="sub">No photos waiting.{process.env.BLOB_READ_WRITE_TOKEN ? '' : ' Photo uploads are off until a Vercel Blob store is connected to the project.'}</p>}
+      </div>
+      <div className="card scroll"><h2>Polls and Player of the Week</h2>
+        {!!polls.length && <table><tbody>{polls.map((pl) => <tr key={pl.id}><td><Link href="/polls">{pl.question}</Link><div className="sub">{pl._count.votes} votes · closes {pl.closesAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div></td><td className="r"><form action={closePoll.bind(null, pl.id)}><button className="btn ghost">Close now</button></form></td></tr>)}</tbody></table>}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '10px 0' }}>
+          {['football', 'boys-soccer', 'girls-soccer'].map((sp) => <form key={sp} action={createPotw}><input type="hidden" name="sport" value={sp} /><button className="btn ghost">⭐ Start Player of the Week: {sp.replace('-', ' ')}</button></form>)}
+        </div>
+        <p className="sub">Player of the Week nominees come from that sport&apos;s top performers this week. Voting runs 5 days.</p>
+        <form action={createPoll} className="form" style={{ display: 'grid', gap: 8, maxWidth: 640 }}>
+          <label>Question<input name="question" required placeholder="Who wins the 6A state title?" /></label>
+          <label>Answers (one per line)<textarea name="options" rows={4} required /></label>
+          <div style={{ display: 'flex', gap: 8 }}><label style={{ flex: 1 }}>Sport<select name="sport" defaultValue=""><option value="">All</option><option value="football">Football</option><option value="boys-soccer">Boys soccer</option><option value="girls-soccer">Girls soccer</option></select></label>
+            <label style={{ flex: 1 }}>Open for (days)<input type="number" name="days" min={1} max={30} defaultValue={7} /></label></div>
+          <button className="btn">Create poll</button>
+        </form>
       </div>
       <div className="card scroll"><h2>Sponsors ({sponsors.length})</h2>
         <p className="sub">Shown as &quot;Presented by&quot; on sport home pages, game pages and team pages. A team sponsor shows only on that team and its games; a sport sponsor on that sport; otherwise site-wide.</p>
