@@ -62,3 +62,29 @@ export async function staffUpdate(form: FormData) {
   } });
   revalidatePath(`/players/${playerId}`); revalidatePath('/commits');
 }
+
+async function staffFor(playerId: string) {
+  const session = await auth();
+  const p = await prisma.player.findUnique({ where: { id: playerId } });
+  if (!session?.user || !p) throw new Error('Not authorized');
+  const me = await prisma.user.findUnique({ where: { id: session.user.id } });
+  if (!me || !(me.role === 'ADMIN' || (me.role === 'COACH' && me.schoolId && me.schoolId === p.schoolId))) throw new Error('Not authorized');
+  return p;
+}
+
+/** Coach or admin records a scholarship offer. */
+export async function addOffer(form: FormData) {
+  const p = await staffFor(String(form.get('playerId')));
+  const college = String(form.get('college') ?? '').trim().slice(0, 80);
+  const day = String(form.get('date') ?? '');
+  if (!college) return;
+  const offeredAt = /^\d{4}-\d\d-\d\d$/.test(day) ? new Date(`${day}T17:00:00Z`) : new Date();
+  await prisma.offer.upsert({ where: { playerId_college: { playerId: p.id, college } }, update: { offeredAt }, create: { playerId: p.id, college, offeredAt } });
+  revalidatePath(`/players/${p.id}`); revalidatePath('/commits');
+}
+
+export async function removeOffer(form: FormData) {
+  const p = await staffFor(String(form.get('playerId')));
+  await prisma.offer.deleteMany({ where: { id: String(form.get('offerId')), playerId: p.id } });
+  revalidatePath(`/players/${p.id}`);
+}
