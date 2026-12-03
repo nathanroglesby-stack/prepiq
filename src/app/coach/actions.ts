@@ -139,3 +139,47 @@ export async function setTicket(form: FormData) {
   await prisma.game.update({ where: { id: g.id }, data: { ticketUrl: /^https:\/\//.test(raw) ? raw : null } });
   refresh(school.slug, g.id);
 }
+
+const clean = (v: FormDataEntryValue | null, n: number) => String(v ?? '').trim().slice(0, n) || null;
+const httpsOrNull = (v: FormDataEntryValue | null) => { const s = String(v ?? '').trim(); return /^https:\/\/\S+$/.test(s) ? s.slice(0, 400) : null; };
+
+/** Per-game notes from this team's coach: availability (no medical details) and a highlight video. */
+export async function saveGameNote(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school } = await manager(schoolId);
+  const g = await prisma.game.findUnique({ where: { id: String(form.get('gameId')) } });
+  if (!g || (g.homeId !== schoolId && g.awayId !== schoolId)) return;
+  const data = { availability: clean(form.get('availability'), 600), highlightUrl: httpsOrNull(form.get('highlightUrl')) };
+  await prisma.gameNote.upsert({ where: { gameId_schoolId: { gameId: g.id, schoolId } }, update: data, create: { gameId: g.id, schoolId, ...data } });
+  refresh(school.slug, g.id);
+}
+
+export async function addEvent(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school } = await manager(schoolId);
+  const title = clean(form.get('title'), 120); const day = String(form.get('date') ?? '');
+  if (!title || !/^\d{4}-\d\d-\d\d$/.test(day)) return;
+  const start = etDate(day, String(form.get('time') ?? '') || '15:30');
+  const endTime = String(form.get('endTime') ?? '');
+  const kind = ['Practice', 'Event', 'Meeting', 'Fundraiser'].includes(String(form.get('kind'))) ? String(form.get('kind')) : 'Event';
+  await prisma.teamEvent.create({ data: { schoolId, title, kind, start, end: endTime ? etDate(day, endTime) : null, location: clean(form.get('location'), 160) } });
+  refresh(school.slug);
+}
+
+export async function deleteEvent(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school } = await manager(schoolId);
+  await prisma.teamEvent.deleteMany({ where: { id: String(form.get('id')), schoolId } });
+  refresh(school.slug);
+}
+
+/** Booster club link and note, and home stadium details for the team page. */
+export async function saveTeamInfo(form: FormData) {
+  const schoolId = String(form.get('schoolId'));
+  const { school } = await manager(schoolId);
+  await prisma.school.update({ where: { id: schoolId }, data: {
+    donateUrl: httpsOrNull(form.get('donateUrl')), boosterNote: clean(form.get('boosterNote'), 600),
+    stadium: clean(form.get('stadium'), 120), stadiumAddress: clean(form.get('stadiumAddress'), 200), parkingNote: clean(form.get('parkingNote'), 400),
+  } });
+  refresh(school.slug);
+}
