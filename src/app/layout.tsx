@@ -5,6 +5,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import './globals.css';
 import { SportBar, SportNav } from '@/components/SportNav';
+import { SiteSettings, settingsScript } from '@/components/SiteSettings';
 
 const body = Barlow({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-body' });
 const display = Barlow_Condensed({ subsets: ['latin'], weight: ['600', '700', '800'], variable: '--font-display' });
@@ -19,7 +20,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const role = session?.user?.role;
   const unread = session?.user ? await prisma.notification.count({ where: { userId: session.user.id, readAt: null } }) : 0;
   return (
-    <html lang="en" className={`${body.variable} ${display.variable}`}>
+    <html lang="en" className={`${body.variable} ${display.variable}`} suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: settingsScript }} /></head>
       <body>
         <header className="top">
           <Link className="logo" href="/">Prep<b>IQ</b></Link>
@@ -36,7 +38,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <SportBar />
         <main>{children}</main>
         <footer className="band"><div className="wrap">
-          PrepIQ · Florida high school football and soccer. Player names show as first initial and last name unless a player or parent has claimed the profile. <Link href="/about">About our data</Link>
+          <SiteSettings />
+          <div>PrepIQ · Florida high school football and soccer. Player names show as first initial and last name unless a player or parent has claimed the profile. <Link href="/about">About our data</Link></div>
         </div></footer>
       </body>
     </html>
