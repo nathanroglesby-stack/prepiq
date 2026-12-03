@@ -5,7 +5,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
 import { finalAlert, notifyFollowers, scheduledAlert } from '@/lib/notify';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer } from '@/lib/sport';
 
 /** Coaches manage only their own school's team; admins can manage any team. */
 async function manager(schoolId: string) {
@@ -17,7 +17,7 @@ async function manager(schoolId: string) {
   return { user: u, school };
 }
 const refresh = (slug: string, gameId?: string) => {
-  revalidatePath('/coach'); revalidatePath(`/teams/${slug}`); revalidatePath('/'); revalidatePath('/football'); revalidatePath('/soccer/boys'); revalidatePath('/soccer/girls');
+  revalidatePath('/coach'); revalidatePath(`/teams/${slug}`); revalidatePath('/'); revalidatePath('/football'); revalidatePath('/soccer/boys'); revalidatePath('/soccer/girls'); revalidatePath('/basketball/boys'); revalidatePath('/basketball/girls');
   if (gameId) revalidatePath(`/games/${gameId}`);
 };
 /** "2027-01-14" + "19:00" in Florida (Eastern) time. */
@@ -94,13 +94,14 @@ export async function saveFinal(form: FormData) {
 
 const FOOTBALL = ['passComp', 'passAtt', 'passYds', 'passTd', 'passInt', 'rushAtt', 'rushYds', 'rushTd', 'rec', 'recYds', 'recTd', 'tackles', 'sacks', 'ints'] as const;
 const SOCCER = ['goals', 'assists', 'saves'] as const;
+const HOOPS = ['points', 'threes', 'rebounds', 'assists', 'steals', 'blocks'] as const;
 
 export async function saveBox(form: FormData) {
   const schoolId = String(form.get('schoolId'));
   const { school } = await manager(schoolId);
   const g = await prisma.game.findUnique({ where: { id: String(form.get('gameId')) } });
   if (!g || (g.homeId !== schoolId && g.awayId !== schoolId)) return;
-  const fields = isSoccer(school.sport) ? SOCCER : FOOTBALL;
+  const fields: readonly string[] = isSoccer(school.sport) ? SOCCER : isBasketball(school.sport) ? HOOPS : FOOTBALL;
   const roster = await prisma.player.findMany({ where: { schoolId }, select: { id: true } });
   for (const { id } of roster) {
     const v: Record<string, number> = {};

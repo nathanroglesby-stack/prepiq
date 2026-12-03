@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db';
 import { rating } from '@/lib/queries';
 import { height, playerName, stars } from '@/lib/names';
 import { CommitTag, RatingCell } from '@/components/Rating';
-import { isSoccer, sportLabel } from '@/lib/sport';
+import { isBasketball, isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
 import { auth } from '@/auth';
 import { addOffer, removeOffer, requestClaim, staffUpdate, updateProfile } from './actions';
@@ -21,7 +21,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const hasMeas = p.fortyYard || p.shuttle || p.vertical;
   const pending = session?.user ? await prisma.claimRequest.findFirst({ where: { playerId: p.id, userId: session.user.id, status: 'PENDING' } }) : null;
   const video = (u: string) => embedUrl(u);
-  const soccer = isSoccer(p.school?.sport ?? p.sport);
+  const soccer = isSoccer(p.school?.sport ?? p.sport); const hoops = isBasketball(p.school?.sport ?? p.sport);
   const goals = soccer ? await prisma.gameEvent.findMany({ where: { playerId: p.id }, orderBy: { createdAt: 'asc' } }) : [];
   const goalGames = goals.length ? await prisma.game.findMany({ where: { id: { in: [...new Set(goals.map((e) => e.gameId))] } }, include: { home: true, away: true } }) : [];
   const log = [...p.gameStats].sort((a, b) => a.game.date.getTime() - b.game.date.getTime());
@@ -33,7 +33,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         <h1>{playerName(p)}</h1>
         <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : '', p.gpa ? `GPA ${p.gpa}` : ''].filter(Boolean).join(' · ')}</p>
         {p.claimed && <p className="sub" style={{ color: '#D9EADF' }}>✓ Profile managed by the {p.claimedById ? 'player or family' : 'school'}</p>}
-        {(!soccer || p.commitment || p.ratings.length > 0) && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
+        {((!soccer && !hoops) || p.commitment || p.ratings.length > 0) && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
         <p><Link className="btn ghost" style={{ background: '#fff' }} href={`/compare?a=${p.id}`}>⚖️ Compare</Link> <Link className="btn ghost" style={{ background: '#fff' }} href={`/players/${p.id}/print`}>🖨 Recruiting one-pager</Link></p>
       </div></section>
       <section className="band"><div className="wrap grid2">
@@ -42,7 +42,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           <tr><td>College commitment</td><td className="r">{p.commitment ?? <span className="sub">Uncommitted</span>}</td></tr>
           {!p.school && p.schoolName && <tr><td>School / club</td><td className="r">{p.schoolName}</td></tr>}
         </tbody></table></div>}
-        {!soccer && <div className="card"><h2>Recruiting ratings</h2><table><tbody>
+        {!soccer && !hoops && <div className="card"><h2>Recruiting ratings</h2><table><tbody>
           <tr><td>ESPN</td><td className="r"><RatingCell r={rating(p, 'ESPN')} /></td></tr>
           <tr><td>Rivals / On3</td><td className="r"><RatingCell r={rating(p, 'RIVALS_ON3')} /></td></tr>
           <tr><td>247Sports</td><td className="r"><RatingCell r={rating(p, 'SPORTS247')} /></td></tr>
@@ -68,20 +68,20 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           {p.contactEmail && <p className="sub">Recruiting contact: <a href={`mailto:${p.contactEmail}`}>{p.contactEmail}</a></p>}
         </div>}
         {p.stats.map((s) => (
-          <div className="card" key={s.id}><h2>{soccer ? `${s.season}-${String(s.season + 1).slice(2)}` : s.season} season</h2><div className="kpis">{[
-            ...(soccer ? [['Games', s.games], ['Goals', s.goals], ['Assists', s.assists], ['Points', s.points], ['Shots', s.shots], ['On goal', s.sog], ['Saves', s.saves], ['Goals against', s.goalsAgainst], ['Shutouts', s.shutouts]]
+          <div className="card" key={s.id}><h2>{soccer || hoops ? `${s.season}-${String(s.season + 1).slice(2)}` : s.season} season</h2><div className="kpis">{[
+            ...(hoops ? [['Games', s.games], ['PPG', s.games ? +(s.points / s.games).toFixed(1) : 0], ['Points', s.points], ['RPG', s.games ? +(s.rebounds / s.games).toFixed(1) : 0], ['APG', s.games ? +(s.assists / s.games).toFixed(1) : 0], ['3-pointers', s.threes], ['Steals', s.steals], ['Blocks', s.blocks]] : soccer ? [['Games', s.games], ['Goals', s.goals], ['Assists', s.assists], ['Points', s.points], ['Shots', s.shots], ['On goal', s.sog], ['Saves', s.saves], ['Goals against', s.goalsAgainst], ['Shutouts', s.shutouts]]
               : [['Pass yds', s.passYds], ['Pass TD', s.passTd], ['INT', s.passInt], ['Rush yds', s.rushYds], ['Rush TD', s.rushTd], ['Rec yds', s.recYds], ['Rec TD', s.recTd]]),
           ].filter(([, v]) => v).map(([k, v]) => <div key={k as string}><div className="sub">{k}</div><div className="num" style={{ fontSize: 28 }}>{v as number}</div></div>)}</div></div>
         ))}
         {!!log.length && <div className="card scroll" style={{ gridColumn: '1 / -1' }}><h2>Game log</h2><table>
-          <thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th>{soccer ? <><th className="r">G</th><th className="r">A</th><th className="r">Saves</th></> : <><th className="r">Pass</th><th className="r">Rush</th><th className="r">Rec</th><th className="r">Tkl</th><th className="r">Sck</th><th className="r">Int</th></>}</tr></thead>
+          <thead><tr><th>Date</th><th>Opponent</th><th className="r">Result</th>{hoops ? <><th className="r">Pts</th><th className="r">Reb</th><th className="r">Ast</th><th className="r">3PM</th></> : soccer ? <><th className="r">G</th><th className="r">A</th><th className="r">Saves</th></> : <><th className="r">Pass</th><th className="r">Rush</th><th className="r">Rec</th><th className="r">Tkl</th><th className="r">Sck</th><th className="r">Int</th></>}</tr></thead>
           <tbody>{log.map((l) => { const g = l.game; const home = g.homeId === l.schoolId; const opp = home ? g.away : g.home;
             const us = home ? g.homeScore : g.awayScore, them = home ? g.awayScore : g.homeScore;
             return <tr key={l.id}>
               <td className="sub">{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</td>
               <td>{home ? 'vs' : 'at'} <Link href={`/teams/${opp.slug}`}>{opp.name}</Link></td>
               <td className="r"><Link href={`/games/${g.id}`}>{g.status === 'FINAL' ? `${us! > them! ? 'W' : us! < them! ? 'L' : 'T'} ${us}–${them}` : 'Box'}</Link></td>
-              {soccer ? <><td className="r">{l.goals || '—'}</td><td className="r">{l.assists || '—'}</td><td className="r">{l.saves || '—'}</td></> : <>
+              {hoops ? <><td className="r">{l.points || '—'}</td><td className="r">{l.rebounds || '—'}</td><td className="r">{l.assists || '—'}</td><td className="r">{l.threes || '—'}</td></> : soccer ? <><td className="r">{l.goals || '—'}</td><td className="r">{l.assists || '—'}</td><td className="r">{l.saves || '—'}</td></> : <>
               <td className="r">{l.passAtt ? `${l.passComp}/${l.passAtt}, ${l.passYds} yds, ${l.passTd} TD` : '—'}</td>
               <td className="r">{l.rushAtt ? `${l.rushAtt}-${l.rushYds}, ${l.rushTd} TD` : '—'}</td>
               <td className="r">{l.rec ? `${l.rec}-${l.recYds}, ${l.recTd} TD` : '—'}</td>

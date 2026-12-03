@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { topPerformers, ET } from '@/lib/extras';
 import { playerName } from '@/lib/names';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer } from '@/lib/sport';
 
 const day = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ET });
 
@@ -15,7 +15,9 @@ export async function TopPerformers({ sport }: { sport: string }) {
     <div className="card" key={title}><h3>{title}</h3><table><tbody>{list.map((l) => (
       <tr key={l.id}><td><Link href={`/players/${l.playerId}`}><b>{playerName(l.player)}</b></Link><div className="sub">{l.school.name} vs {vs(l)} · <Link href={`/games/${l.gameId}`}>{day(l.game.date)}</Link></div></td><td className="r num">{stat(l)}</td></tr>
     ))}</tbody></table></div>);
-  const blocks = soccer
+  const blocks = isBasketball(sport)
+    ? [block('Big games', t.scoring, (l) => `${l.points} pts${l.rebounds ? `, ${l.rebounds} reb` : ''}${l.assists ? `, ${l.assists} ast` : ''}`)]
+    : soccer
     ? [block('Goals and assists', t.goals, (l) => `${l.goals} G, ${l.assists} A`)]
     : [
         block('Passing', t.passing, (l) => `${l.passComp}/${l.passAtt}, ${l.passYds} yds, ${l.passTd} TD`),

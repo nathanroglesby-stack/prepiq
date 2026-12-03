@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { canScore, kindsFor, nextPeriodLabel, periodLabel } from '@/lib/live';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
 import { addScore, endGame, nextPeriod, startGame, undoLast } from './actions';
 
@@ -28,7 +28,7 @@ export default async function KeepScore({ params }: { params: Promise<{ id: stri
   const hidden = <input type="hidden" name="gameId" value={g.id} />;
   const q = g.quarter ?? 1;
   const nextLabel = nextPeriodLabel(q, g.sport);
-  const kinds = kindsFor(g.sport); const soccer = isSoccer(g.sport);
+  const kinds = kindsFor(g.sport); const soccer = isSoccer(g.sport); const hoops = isBasketball(g.sport);
   const team = (side: 'away' | 'home') => {
     const t = side === 'home' ? g.home : g.away;
     return (
@@ -42,7 +42,7 @@ export default async function KeepScore({ params }: { params: Promise<{ id: stri
                 <option value="">Scorer (optional)</option>
                 {[...t.players].sort((a, b) => (parseInt(a.jersey ?? '999') || 999) - (parseInt(b.jersey ?? '999') || 999)).map((p) => <option key={p.id} value={p.id}>{p.jersey ? `#${p.jersey} ` : ''}{p.firstName[0]}. {p.lastName}</option>)}
               </select>}
-              <button className={k === 'TD' || k === 'GOAL' ? 'btn' : 'btn ghost'} style={big}>{soccer ? `⚽ ${kinds[k].label}` : `${kinds[k].label} +${kinds[k].points}`}</button></form>
+              <button className={k === 'TD' || k === 'GOAL' || k === 'FG2' ? 'btn' : 'btn ghost'} style={big}>{soccer ? `⚽ ${kinds[k].label}` : `${kinds[k].label} +${kinds[k].points}`}</button></form>
           ))}
         </div>}
       </div>);
@@ -53,8 +53,8 @@ export default async function KeepScore({ params }: { params: Promise<{ id: stri
       <p className="sub" style={{ margin: 0 }}><Link href={`/games/${g.id}`}>← Game page</Link> · {g.round ?? 'Game'}</p>
       <h1 style={{ fontSize: 34, margin: '6px 0' }}>Keep score: {g.away.name} at {g.home.name}</h1>
       <p style={{ fontSize: 20 }}><b>{g.status === 'SCHEDULED' ? 'Not started' : g.status === 'FINAL' ? 'Final' : `LIVE · ${periodLabel(q, g.sport)}`}</b>
-        <span className="sub"> · followers of both teams get an alert for kickoff, {soccer ? 'every goal, halftime, overtime and the final' : 'touchdowns, field goals, safeties, 2-point tries, halftime and the final'}</span></p>
-      {g.status === 'SCHEDULED' && <form action={startGame}>{hidden}<button className="btn" style={big}>▶ Start game (kickoff)</button></form>}
+        <span className="sub"> · followers of both teams get an alert for {hoops ? 'tip-off, halftime, overtime and the final (not every basket)' : soccer ? 'kickoff, every goal, halftime, overtime and the final' : 'kickoff, touchdowns, field goals, safeties, 2-point tries, halftime and the final'}</span></p>
+      {g.status === 'SCHEDULED' && <form action={startGame}>{hidden}<button className="btn" style={big}>▶ Start game ({hoops ? 'tip-off' : 'kickoff'})</button></form>}
       {g.status !== 'SCHEDULED' && <div className="grid2">{team('away')}{team('home')}</div>}
       {live && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 16 }}>
         <form action={nextPeriod}>{hidden}<button className="btn ghost" style={big}>⏱ {nextLabel}</button></form>

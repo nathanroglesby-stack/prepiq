@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { playerName, stars } from '@/lib/names';
-import { SPORTS, type Sport } from '@/lib/sport';
+import { SPORTS, type Sport, SPORT_KEYS } from '@/lib/sport';
 
 export const metadata = { title: 'College commitments' };
-const KEYS: Sport[] = ['football', 'boys-soccer', 'girls-soccer'];
+const KEYS: Sport[] = SPORT_KEYS;
 
 export default async function Commits({ searchParams }: { searchParams: Promise<{ sport?: string; college?: string; view?: string }> }) {
   const sp = await searchParams;

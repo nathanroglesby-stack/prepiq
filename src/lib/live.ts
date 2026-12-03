@@ -1,6 +1,6 @@
 /* Shared helpers for sideline (live) scoring. */
 import { prisma } from '@/lib/db';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer } from '@/lib/sport';
 
 export const SCORE_KINDS = {
   TD: { points: 6, label: 'Touchdown', notify: true },
@@ -14,8 +14,14 @@ export const SOCCER_KINDS = {
   PK: { points: 1, label: 'Penalty kick goal', notify: true },
   OG: { points: 1, label: 'Own goal (credited)', notify: true },
 } as const;
-export type ScoreKind = keyof typeof SCORE_KINDS | keyof typeof SOCCER_KINDS;
-export const kindsFor = (sport: string) => (isSoccer(sport) ? SOCCER_KINDS : SCORE_KINDS) as Record<string, { points: number; label: string; notify: boolean }>;
+/** Basketball: every basket is a button, but only period changes and the final send alerts (too many baskets). */
+export const BASKETBALL_KINDS = {
+  FG2: { points: 2, label: '2-pointer', notify: false },
+  FG3: { points: 3, label: '3-pointer', notify: false },
+  FT: { points: 1, label: 'Free throw', notify: false },
+} as const;
+export type ScoreKind = keyof typeof SCORE_KINDS | keyof typeof SOCCER_KINDS | keyof typeof BASKETBALL_KINDS;
+export const kindsFor = (sport: string) => (isSoccer(sport) ? SOCCER_KINDS : isBasketball(sport) ? BASKETBALL_KINDS : SCORE_KINDS) as Record<string, { points: number; label: string; notify: boolean }>;
 
 /** Football: Q1–Q4 then OT. Soccer: 1st half, 2nd half, OT1, OT2, then penalty kicks. */
 export function periodLabel(q: number | null | undefined, sport = 'football') {

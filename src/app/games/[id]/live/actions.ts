@@ -4,7 +4,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
 import { notifyFollowers } from '@/lib/notify';
 import { canScore, kindsFor, periodLabel, regPeriods } from '@/lib/live';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer, SPORTS, sportOf } from '@/lib/sport';
 
 async function load(gameId: string) {
   const session = await auth();
@@ -16,7 +16,7 @@ type G = Awaited<ReturnType<typeof load>>['game'];
 
 function refresh(g: G) {
   revalidatePath('/'); revalidatePath('/football'); revalidatePath(`/games/${g.id}`); revalidatePath(`/games/${g.id}/live`);
-  revalidatePath(`/teams/${g.home.slug}`); revalidatePath(`/teams/${g.away.slug}`); revalidatePath('/playoffs'); revalidatePath('/soccer/boys'); revalidatePath('/soccer/girls');
+  revalidatePath(`/teams/${g.home.slug}`); revalidatePath(`/teams/${g.away.slug}`); revalidatePath('/playoffs'); revalidatePath(SPORTS[sportOf(g.sport)].home); revalidatePath('/gameday');
 }
 const line = (g: G, hs: number, as: number) => `${g.away.name} ${as}, ${g.home.name} ${hs}`;
 const alert = (g: G, title: string, body: string) => notifyFollowers(prisma, [g.homeId, g.awayId], { title, body, url: `/games/${g.id}` });
@@ -25,8 +25,8 @@ export async function startGame(form: FormData) {
   const { game: g, userId } = await load(String(form.get('gameId')));
   if (g.status !== 'SCHEDULED') return;
   await prisma.game.update({ where: { id: g.id }, data: { status: 'LIVE', homeScore: 0, awayScore: 0, quarter: 1, liveUpdatedAt: new Date() } });
-  await prisma.gameEvent.create({ data: { gameId: g.id, type: 'KICKOFF', homeScore: 0, awayScore: 0, quarter: 1, label: 'Kickoff', userId } });
-  await alert(g, `${isSoccer(g.sport) ? '⚽' : '🏈'} Kickoff: ${g.away.name} at ${g.home.name}`, `${g.round ?? 'Game'} is underway${g.streamUrl ? ' · watch live on NFHS Network' : ''}`);
+  await prisma.gameEvent.create({ data: { gameId: g.id, type: 'KICKOFF', homeScore: 0, awayScore: 0, quarter: 1, label: isBasketball(g.sport) ? 'Tip-off' : 'Kickoff', userId } });
+  await alert(g, `${SPORTS[sportOf(g.sport)].icon} ${isBasketball(g.sport) ? 'Tip-off' : 'Kickoff'}: ${g.away.name} at ${g.home.name}`, `${g.round ?? 'Game'} is underway${g.streamUrl ? ' · watch live on NFHS Network' : ''}`);
   refresh(g);
 }
 

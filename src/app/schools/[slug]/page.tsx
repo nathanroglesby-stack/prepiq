@@ -5,7 +5,7 @@ import { SEASON, upcomingSince } from '@/lib/queries';
 import { playerName, record } from '@/lib/names';
 import { ET } from '@/lib/extras';
 import { titlesFor } from '@/lib/champions';
-import { SPORTS, sportLabel, sportOf } from '@/lib/sport';
+import { SPORTS, sportLabel, sportOf, SPORT_KEYS } from '@/lib/sport';
 
 /* One page per school with every sport it plays on PrepIQ. The address uses any of its team slugs. */
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
@@ -20,7 +20,7 @@ export default async function SchoolPage({ params }: { params: Promise<{ slug: s
     where: { name: one.name, city: one.city, state: one.state },
     include: { seasons: { where: { season: SEASON } }, announcements: { orderBy: { createdAt: 'desc' }, take: 2 }, players: { where: { commitment: { not: null } }, take: 12 } },
   });
-  const order = ['football', 'boys-soccer', 'girls-soccer'];
+  const order: string[] = SPORT_KEYS;
   teams.sort((a, b) => order.indexOf(a.sport) - order.indexOf(b.sport));
   const ids = teams.map((t) => t.id);
   const games = await prisma.game.findMany({ where: { OR: [{ homeId: { in: ids } }, { awayId: { in: ids } }], season: SEASON }, include: { home: true, away: true }, orderBy: { date: 'asc' } });

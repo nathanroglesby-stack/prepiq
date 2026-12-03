@@ -216,6 +216,11 @@ model PlayerSeasonStat {
   goalsAgainst Int  @default(0)
   saves     Int     @default(0)
   shutouts  Int     @default(0)
+  // basketball (points and assists above)
+  rebounds  Int     @default(0)
+  steals    Int     @default(0)
+  blocks    Int     @default(0)
+  threes    Int     @default(0)
 
   @@unique([playerId, season])
 }
@@ -298,6 +303,12 @@ model PlayerGameStat {
   goals     Int     @default(0)
   assists   Int     @default(0)
   saves     Int     @default(0)
+  // basketball
+  points    Int     @default(0)
+  rebounds  Int     @default(0)
+  steals    Int     @default(0)
+  blocks    Int     @default(0)
+  threes    Int     @default(0)
   source    String  @default("seed") // seed (MaxPreps) | coach (entered by the team's coach)
 
   @@unique([playerId, gameId])
