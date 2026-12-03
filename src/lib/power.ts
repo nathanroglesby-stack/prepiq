@@ -4,12 +4,12 @@
 import { unstable_cache } from 'next/cache';
 import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer } from '@/lib/sport';
 
 type G = { h: string; a: string; hs: number; as: number; t: number };
 export type PowerRow = { id: string; rating: number; sos: number; games: number; w: number; l: number; t: number };
 
-const CAP = (sport: string) => (isSoccer(sport) ? 4 : 28);
+export const CAP = (sport: string) => (isSoccer(sport) ? 4 : isBasketball(sport) ? 20 : 28);
 
 function solve(games: G[], cap: number): Map<string, PowerRow> {
   const byTeam = new Map<string, { opp: string; m: number }[]>();

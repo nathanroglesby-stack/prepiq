@@ -1,7 +1,7 @@
 /* Queries behind search, stat leaders, top performers, game previews and sponsors. */
 import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer, kindOf } from '@/lib/sport';
 
 export const ET = 'America/New_York';
 /** Start of today in Eastern time. */
@@ -27,7 +27,7 @@ export async function searchAll(q: string) {
   return { teams, players };
 }
 
-type Cat = { key: string; label: string; unit: string; field: string; min?: number };
+type Cat = { key: string; label: string; unit: string; field: string; min?: number; perGame?: boolean };
 export const LEADER_CATS: Record<string, Cat[]> = {
   football: [
     { key: 'passYds', label: 'Passing yards', unit: 'yds', field: 'passYds' },
@@ -40,6 +40,15 @@ export const LEADER_CATS: Record<string, Cat[]> = {
     { key: 'sacks', label: 'Sacks', unit: 'sacks', field: 'sacks' },
     { key: 'ints', label: 'Interceptions', unit: 'INT', field: 'ints' },
   ],
+  basketball: [
+    { key: 'ppg', label: 'Points per game', unit: 'ppg', field: 'points', perGame: true },
+    { key: 'points', label: 'Total points', unit: 'pts', field: 'points' },
+    { key: 'rpg', label: 'Rebounds per game', unit: 'rpg', field: 'rebounds', perGame: true },
+    { key: 'apg', label: 'Assists per game', unit: 'apg', field: 'assists', perGame: true },
+    { key: 'threes', label: '3-pointers made', unit: '3PM', field: 'threes' },
+    { key: 'steals', label: 'Steals', unit: 'stl', field: 'steals' },
+    { key: 'blocks', label: 'Blocks', unit: 'blk', field: 'blocks' },
+  ],
   soccer: [
     { key: 'goals', label: 'Goals', unit: 'G', field: 'goals' },
     { key: 'assists', label: 'Assists', unit: 'A', field: 'assists' },
@@ -50,16 +59,22 @@ export const LEADER_CATS: Record<string, Cat[]> = {
 };
 
 /** Statewide season leaders for one category, optionally within a class or county. */
-export async function leaders(sport: string, field: string, opts: { cls?: string; county?: string; take?: number }) {
+export async function leaders(sport: string, field: string, opts: { cls?: string; county?: string; take?: number; perGame?: boolean }) {
   const school: any = { sport };
   if (opts.cls) school.classification = opts.cls;
   if (opts.county) school.county = opts.county;
   const rows = await prisma.playerSeasonStat.findMany({
     where: { season: SEASON, [field]: { gt: 0 }, player: { school } } as any,
     include: { player: { include: { school: true } } },
-    orderBy: { [field]: 'desc' } as any, take: 300,
+    orderBy: { [field]: 'desc' } as any, take: opts.perGame ? 1500 : 300,
   });
   // Soccer stat books have a few impossible entries (e.g. 80 goals in 5 games); leave those out.
+  // Basketball "per game" categories rank by average (min. 3 games); totals rank by total.
+  if (isBasketball(sport)) {
+    const good = rows.filter((r) => r.games > 0 && r.points <= r.games * 70);
+    const avg = (r: (typeof rows)[number]) => (r as any)[field] / r.games;
+    return (opts.perGame ? good.filter((r) => r.games >= 3).sort((a, b) => avg(b) - avg(a)) : good).slice(0, opts.take ?? 25);
+  }
   const ok = isSoccer(sport) ? rows.filter((r) => r.games > 0 && r.goals <= r.games * 4 && r.assists <= r.games * 4 && r.points <= r.games * 10 && r.saves <= r.games * 40) : rows;
   return ok.slice(0, opts.take ?? 25);
 }
@@ -95,7 +110,7 @@ export async function topPerformers(sport: string) {
   return {
     start, end,
     passing: top((l) => l.passYds), rushing: top((l) => l.rushYds), receiving: top((l) => l.recYds), defense: top((l) => l.tackles + l.sacks * 2 + l.ints * 3),
-    goals: top((l) => l.goals * 2 + l.assists), liveGoals: [...goalCounts.entries()].filter(([, c]) => c.n >= 2).map(([k, c]) => ({ playerId: k.split('|')[0], ...c })),
+    goals: top((l) => l.goals * 2 + l.assists), scoring: top((l) => l.points + (l.rebounds + l.assists) * 0.5), liveGoals: [...goalCounts.entries()].filter(([, c]) => c.n >= 2).map(([k, c]) => ({ playerId: k.split('|')[0], ...c })),
     blowouts: [...games].sort((a, b) => margin(b) - margin(a)).slice(0, 5), upsets,
   };
 }
