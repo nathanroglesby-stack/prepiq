@@ -9,7 +9,8 @@ import LiveRefresh from '@/components/LiveRefresh';
 import { SportMarker } from '@/components/SportNav';
 import { auth } from '@/auth';
 import { canScore, periodLabel } from '@/lib/live';
-import { isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
+import { isBasketball, isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
+import { HoopsBox } from '@/components/HoopsBox';
 import { gamePreview, ET } from '@/lib/extras';
 import { ShareButton } from '@/components/ShareButton';
 import { SoccerBox } from '@/components/SoccerBox';
@@ -63,7 +64,7 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
     return { id: x.id, res: us > them ? 'W' : us < them ? 'L' : 'T', score: `${us}–${them}`, opp: opp.name, at: x.homeId === id ? 'vs' : 'at', date: short(x.date) };
   });
   const live = g.status === 'LIVE';
-  const soccer = isSoccer(g.sport);
+  const soccer = isSoccer(g.sport); const hoops = isBasketball(g.sport);
   const fin = g.status === 'FINAL' || g.status === 'LIVE';
   const when = g.date.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
   const side = (t: typeof g.home, score: number | null, won: boolean) => (
@@ -98,7 +99,7 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         <div className="card"><h2>{g.status === 'FINAL' ? 'Matchup' : 'Preview'}</h2>
           <div className="grid2">{([[g.away, preview.away], [g.home, preview.home]] as const).map(([t, list]) => (
             <div key={t.id}><h3 style={{ marginBottom: 2 }}><Link href={`/teams/${t.slug}`}>{t.name}</Link></h3>
-              <p className="sub" style={{ marginTop: 0 }}>{record(t.seasons[0])}{t.seasons[0]?.stateRank ? ` · ${soccer ? 'PrepIQ' : 'state'} rank No. ${t.seasons[0].stateRank}` : ''}{t.classification ? ` · ${t.classification}` : ''}{t.seasons[0]?.districtRecord ? ` · district ${t.seasons[0].districtRecord}` : ''}</p>
+              <p className="sub" style={{ marginTop: 0 }}>{record(t.seasons[0])}{t.seasons[0]?.stateRank ? ` · ${soccer || hoops ? 'PrepIQ' : 'state'} rank No. ${t.seasons[0].stateRank}` : ''}{t.classification ? ` · ${t.classification}` : ''}{t.seasons[0]?.districtRecord ? ` · district ${t.seasons[0].districtRecord}` : ''}</p>
               <table><tbody>{form(t.id, list).map((r) => <tr key={r.id}><td className="sub" style={{ width: 70 }}>{r.date}</td><td><b style={{ color: r.res === 'W' ? '#1B7F3B' : r.res === 'L' ? '#C8102E' : undefined }}>{r.res}</b> {r.score}</td><td><Link href={`/games/${r.id}`}>{r.at} {r.opp}</Link></td></tr>)}</tbody></table>
               {!list.length && <p className="sub">No earlier results this season.</p>}
             </div>))}</div>
@@ -129,7 +130,10 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         {[g.away, g.home].map((t) => <div className="card" key={t.id}><h2>{t.name} box score</h2><SoccerBox lines={g.playerStats.filter((l) => l.schoolId === t.id)} /></div>)}
       </div></section>}
       {soccer && !events.length && !g.playerStats.length && <section className="band"><div className="wrap"><div className="card"><p className="sub" style={{ margin: 0 }}>Goal scorers show here when the match is scored live from the sideline on PrepIQ. Season goal and assist totals are on each team page.</p></div></div></section>}
-      {!soccer && <section className="band"><div className="wrap grid2">
+      {hoops && <section className="band"><div className="wrap grid2">
+        {[g.away, g.home].map((t) => <div className="card" key={t.id}><h2>{t.name} box score</h2><HoopsBox lines={g.playerStats.filter((l) => l.schoolId === t.id)} /></div>)}
+      </div></section>}
+      {!soccer && !hoops && <section className="band"><div className="wrap grid2">
         {[g.away, g.home].map((t) => (
           <div className="card" key={t.id}><h2>{t.name} box score</h2>
             <BoxTables lines={g.playerStats.filter((l) => l.schoolId === t.id)} />
