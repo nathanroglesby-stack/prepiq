@@ -63,6 +63,13 @@ model School {
   awayGames      Game[]        @relation("away")
   coaches        User[]
   announcements  Announcement[]
+  events         TeamEvent[]
+  // Set by the team's coach: booster club / fundraiser and home stadium details
+  donateUrl      String?
+  boosterNote    String?
+  stadium        String?
+  stadiumAddress String?
+  parkingNote    String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -153,6 +160,7 @@ model Player {
   shuttle       Float?
   vertical      Float?
   measurablesVerified Boolean     @default(false)
+  offers        Offer[]
   ratings       RecruitRating[]
   stats         PlayerSeasonStat[]
   gameStats     PlayerGameStat[]
@@ -234,6 +242,9 @@ model User {
   votes         PollVote[]
   photos        Photo[]
   announcements Announcement[]
+  checkIns      CheckIn[]
+  reports       Report[]
+  bannedUntil   DateTime?         // set by an admin: can't chat or upload until then
   createdAt     DateTime          @default(now())
 }
 
@@ -466,4 +477,77 @@ model Announcement {
   createdAt DateTime @default(now())
 
   @@index([schoolId, createdAt])
+}
+
+/// College scholarship offers, entered by the player's coach or an admin.
+model Offer {
+  id        String   @id @default(cuid())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  playerId  String
+  college   String
+  offeredAt DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([playerId, college])
+  @@index([offeredAt])
+}
+
+/// Practices, banquets and other team dates beyond games (coach-entered).
+model TeamEvent {
+  id        String   @id @default(cuid())
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  schoolId  String
+  title     String
+  kind      String   @default("Event") // Practice | Event | Meeting | Fundraiser
+  start     DateTime
+  end       DateTime?
+  location  String?
+  createdAt DateTime @default(now())
+
+  @@index([schoolId, start])
+}
+
+/// Per-team notes on one game, set by that team's coach: availability notes and a highlight video.
+/// gameId is a plain id (games are rebuilt by the data refresh).
+model GameNote {
+  id           String   @id @default(cuid())
+  gameId       String
+  schoolId     String
+  availability String?
+  highlightUrl String?
+  updatedAt    DateTime @updatedAt
+
+  @@unique([gameId, schoolId])
+}
+
+/// A fan saying "I'm at this game" (honor system), for fan points and badges.
+model CheckIn {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  gameId    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, gameId])
+  @@index([gameId])
+}
+
+/// A fan reporting a chat message or photo; handled in Admin.
+model Report {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  kind      String   // chat | photo
+  targetId  String
+  reason    String?
+  status    String   @default("OPEN") // OPEN | DONE
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
+}
+
+/// Extra words the chat filter blocks (managed in Admin).
+model BannedWord {
+  word      String   @id
+  createdAt DateTime @default(now())
 }

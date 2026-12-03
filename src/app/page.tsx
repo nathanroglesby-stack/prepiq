@@ -53,7 +53,7 @@ export default async function Home() {
       <section className="hero band"><div className="wrap">
         <h1>Florida high school sports</h1>
         <p>Scores, schedules, rankings, rosters, stats and recruits for {teamsIn('football') + teamsIn('boys-soccer') + teamsIn('girls-soccer')} Florida varsity teams. Pick a sport, or follow your team for live alerts.</p>
-        <div className="chips">{SPORT_KEYS.map((s) => <Link key={s} className="chip" href={SPORTS[s].home} style={{ background: '#ffffff1a', color: '#fff', fontSize: 17 }}>{SPORTS[s].icon} {SPORTS[s].label}</Link>)}</div>
+        <div className="chips">{SPORT_KEYS.map((s) => <Link key={s} className="chip" href={SPORTS[s].home} style={{ background: '#ffffff1a', color: '#fff', fontSize: 17 }}>{SPORTS[s].icon} {SPORTS[s].label}</Link>)}<Link className="chip" href="/gameday" style={{ background: 'var(--orange)', borderColor: 'var(--orange)', color: '#fff', fontSize: 17 }}>📺 Game day hub</Link></div>
         <form action="/county/go" className="form" style={{ display: 'flex', gap: 10, alignItems: 'end', maxWidth: 520, marginTop: 12 }}>
           <label style={{ flex: 1, color: '#fff' }}>Your county
             <select name="c" defaultValue=""><option value="" disabled>Pick a county…</option>{countyList.map((c) => <option key={c} value={c}>{c}</option>)}</select>
@@ -64,7 +64,7 @@ export default async function Home() {
       <TodayScores />
       <section className="band"><div className="wrap" style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
         <div className="card"><h2>🎯 Pick&apos;em</h2><p>Pick this week&apos;s winners and climb the statewide leaderboard.</p><p><Link className="btn" href="/pickem">Make your picks →</Link></p>
-          <p className="sub"><Link href="/commits">College commitment tracker</Link> · <Link href="/champions">State champions</Link> · <Link href="/polls">Polls</Link></p></div>
+          <p className="sub"><Link href="/predictor">Playoff predictor</Link> · <Link href="/fans">Top fans</Link> · <Link href="/power/football">Power rankings</Link> · <Link href="/rivalries">Rivalries</Link> · <Link href="/commits">Commits</Link> · <Link href="/compare">Compare players</Link> · <Link href="/champions">State champions</Link> · <Link href="/polls">Polls</Link></p></div>
         {potwWinner && potwWinner._count.votes > 0 && <div className="card"><h2>⭐ Player of the Week</h2><p style={{ fontSize: 20 }}><b>{potwWinner.playerId ? <Link href={`/players/${potwWinner.playerId}`}>{potwWinner.label}</Link> : potwWinner.label}</b></p><p className="sub">{potw!.question} · fan vote</p></div>}
         {openPoll && <PollCard poll={openPoll} myVote={myVote} signedIn={!!session?.user} />}
       </div></section>

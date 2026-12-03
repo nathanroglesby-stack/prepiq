@@ -13,6 +13,10 @@ import LiveRefresh from '@/components/LiveRefresh';
 import { SportMarker } from '@/components/SportNav';
 import type { PlayerSeasonStat } from '@prisma/client';
 import { isSoccer, sportLabel, SPORTS, sportOf } from '@/lib/sport';
+import { powerHistory } from '@/lib/power';
+import { PowerChart } from '@/components/PowerChart';
+import { fanScores } from '@/lib/fans';
+import { pairSlug } from '@/lib/rivalry';
 
 type Col = [string, (s: PlayerSeasonStat) => string | number];
 const STAT_TABLES: { title: string; has: (s: PlayerSeasonStat) => boolean; sort: (s: PlayerSeasonStat) => number; cols: Col[] }[] = [
@@ -66,6 +70,14 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
   ]);
   // State title history (football) only when the name is unique among Florida teams.
   const titleGames: ReturnType<typeof appearancesFor> = school.sport === 'football' && sameName === 1 ? appearancesFor(school.name) : [];
+  const [power, topFans, events, supporters] = await Promise.all([
+    powerHistory(school.sport, school.id),
+    fanScores({ schoolId: school.id }),
+    prisma.teamEvent.findMany({ where: { schoolId: school.id, start: { gte: new Date(Date.now() - 6 * 3600_000) } }, orderBy: { start: 'asc' }, take: 8 }),
+    prisma.sponsor.findMany({ where: { schoolId: school.id, active: true }, orderBy: { createdAt: 'asc' } }),
+  ]);
+  const ev = (d: Date) => d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+  const directions = school.stadiumAddress || school.stadium ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(school.stadiumAddress || `${school.stadium}, ${school.city}, FL`)}` : null;
   const h2h = new Map<string, { slug: string; name: string; w: number; l: number; t: number }>();
   for (const g of allFinals) {
     const home = g.homeId === school.id; const opp = home ? g.away : g.home;
@@ -95,6 +107,29 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         ].map(([k, v]) => <div key={k} style={{ background: '#ffffff1a', borderRadius: 12, padding: '12px 16px' }}><div style={{ fontSize: 13, color: '#D9EADF' }}>{k}</div><div className="num" style={{ fontSize: 28 }}>{v}</div></div>)}</div>
       </div></section>
       <section className="band"><div className="wrap"><SponsorSpot sport={school.sport} schoolIds={[school.id]} /></div></section>
+      <section className="band"><div className="wrap grid2">
+        <div className="card"><h2>PrepIQ power rating</h2>
+          {power.me && power.me.games >= 3 ? <p style={{ marginTop: 0 }}><b className="num" style={{ fontSize: 28 }}>{power.me.rating > 0 ? '+' : ''}{power.me.rating.toFixed(1)}</b> · No. {power.rank} of {power.of} · schedule strength {power.me.sos > 0 ? '+' : ''}{power.me.sos.toFixed(1)}</p> : <p className="sub">Ranked after 3 final scores.</p>}
+          <PowerChart points={power.series} />
+          <p className="sub"><Link href={`/power/${school.sport}`}>Full power rankings →</Link></p>
+        </div>
+        <div style={{ display: 'grid', gap: 20, alignContent: 'start' }}>
+          {(!!events.length || scorer) && <div className="card"><h2>📅 Team calendar</h2>
+            {events.length ? <table><tbody>{events.map((e) => <tr key={e.id}><td className="sub" style={{ whiteSpace: 'nowrap' }}>{ev(e.start)}</td><td><b>{e.title}</b><div className="sub">{e.kind}{e.location ? ` · ${e.location}` : ''}</div></td></tr>)}</tbody></table> : <p className="sub">No practices or events posted.</p>}
+            <p className="sub">Games and events in your calendar app: <a href={`/api/teams/${school.slug}/calendar`}>subscribe</a> (copy the link into Google or Apple Calendar to keep it updated).</p></div>}
+          {(school.stadium || school.stadiumAddress) && <div className="card"><h2>🏟️ {school.stadium || 'Home field'}</h2>
+            {school.stadiumAddress && <p style={{ margin: 0 }}>{school.stadiumAddress}</p>}
+            {school.parkingNote && <p className="sub" style={{ whiteSpace: 'pre-line' }}>Parking: {school.parkingNote}</p>}
+            {directions && <p><a className="btn ghost" href={directions} target="_blank" rel="noopener">Directions</a></p>}</div>}
+          {(school.donateUrl || !!supporters.length) && <div className="card"><h2>💚 Support {school.name}</h2>
+            {school.boosterNote && <p style={{ whiteSpace: 'pre-line' }}>{school.boosterNote}</p>}
+            {school.donateUrl && <p><a className="btn" href={school.donateUrl} target="_blank" rel="noopener">Donate to the booster club</a></p>}
+            {!!supporters.length && <><h3>Team supporters</h3><div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>{supporters.map((sp) => <a key={sp.id} href={sp.url} target="_blank" rel="sponsored noopener" className="sponsor">{sp.imageUrl ? <img src={sp.imageUrl} alt={sp.name} style={{ maxHeight: 36, maxWidth: 140 }} /> : <b>{sp.name}</b>}</a>)}</div></>}
+            <p className="sub">Donations go straight to the school&apos;s booster club, not PrepIQ.</p></div>}
+          {!!topFans.length && <div className="card"><h2>Top fans</h2><table><tbody>{topFans.slice(0, 5).map((f, i) => <tr key={f.userId}><td className="r num" style={{ width: 30 }}>{i + 1}</td><td><b>{f.name}</b> {f.badges.map((b) => <span key={b.label} title={b.label}>{b.icon}</span>)}</td><td className="r num">{f.points}</td></tr>)}</tbody></table><p className="sub">Points from this team&apos;s games. <Link href="/fans">All fans →</Link></p></div>}
+          {scorer && <div className="card"><h2>Media day kit</h2><p className="sub">Schedule poster and roster graphic sized for social media.</p><p><Link className="btn ghost" href={`/teams/${school.slug}/media`}>Open media kit</Link></p></div>}
+        </div>
+      </div></section>
       {!!news.length && <section className="band"><div className="wrap"><div className="card"><h2>📣 Team news</h2>{news.map((n) => <div key={n.id} style={{ marginBottom: 12 }}><b>{n.title}</b> <span className="sub">· {n.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</span>{n.body && <p style={{ margin: '4px 0', whiteSpace: 'pre-line' }}>{n.body}</p>}</div>)}</div></div></section>}
       <section className="band"><div className="wrap grid2">
         <div className="card scroll"><h2>{soccer ? `${SEASON}-${String(SEASON + 1).slice(2)}` : SEASON} schedule</h2>
@@ -132,7 +167,7 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
         </table></div>
       </div></section>}
       {(!!h2hRows.length || !!titleGames.length) && <section className="band"><div className="wrap grid2">
-        {!!h2hRows.length && <div className="card scroll"><h2>Record vs opponents</h2><table><tbody>{h2hRows.map((r) => <tr key={r.slug}><td><Link href={`/teams/${r.slug}`}>{r.name}</Link></td><td className="r num">{r.w}-{r.l}{r.t ? `-${r.t}` : ''}</td></tr>)}</tbody></table><p className="sub">Every final PrepIQ has on file.</p></div>}
+        {!!h2hRows.length && <div className="card scroll"><h2>Record vs opponents</h2><table><tbody>{h2hRows.map((r) => <tr key={r.slug}><td><Link href={`/teams/${r.slug}`}>{r.name}</Link></td><td className="r num">{r.w}-{r.l}{r.t ? `-${r.t}` : ''}</td><td className="r"><Link className="sub" href={`/rivalries/${pairSlug(school.slug, r.slug)}`}>series</Link></td></tr>)}</tbody></table><p className="sub">Every final PrepIQ has on file.</p></div>}
         {!!titleGames.length && <div className="card"><h2>State championship games</h2><table><tbody>{titleGames.map((t) => <tr key={t.year + t.cls}><td className="sub">{t.year} · {t.cls}</td><td>{t.winner.replace(/^The /, '') === school.name ? <b>🏆 Won</b> : 'Lost'} {t.winner.replace(/^The /, '') === school.name ? `vs ${t.loser}` : `to ${t.winner}`}</td><td className="r num">{t.score}</td></tr>)}</tbody></table><p className="sub"><Link href="/champions">All state champions →</Link></p></div>}
       </div></section>}
     </>

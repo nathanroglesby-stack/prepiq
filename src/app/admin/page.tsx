@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { requireRole } from '@/auth';
-import { addSponsor, approveClaim, approveSubmission, deleteSponsor, rejectClaim, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl, toggleSponsor } from './actions';
+import { addBannedWord, removeBannedWord, resolveReport, setBan, addSponsor, approveClaim, approveSubmission, deleteSponsor, rejectClaim, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl, toggleSponsor } from './actions';
 import { playerName } from '@/lib/names';
 import { closePoll, createPoll, createPotw } from '../polls/actions';
 import { reviewPhoto } from '../games/[id]/photo-actions';
@@ -17,6 +17,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     prisma.poll.findMany({ where: { closesAt: { gt: new Date() } }, include: { _count: { select: { votes: true } } }, orderBy: { createdAt: 'desc' } }),
     prisma.photo.findMany({ where: { approved: false }, include: { user: true }, orderBy: { createdAt: 'asc' }, take: 40 }),
   ]);
+  const [reports, words] = await Promise.all([
+    prisma.report.findMany({ where: { status: 'OPEN' }, orderBy: { createdAt: 'asc' }, take: 50 }),
+    prisma.bannedWord.findMany({ orderBy: { word: 'asc' } }),
+  ]);
+  const [reportedChats, reportedPhotos] = await Promise.all([
+    prisma.chatMessage.findMany({ where: { id: { in: reports.filter((r) => r.kind === 'chat').map((r) => r.targetId) } }, include: { user: true } }),
+    prisma.photo.findMany({ where: { id: { in: reports.filter((r) => r.kind === 'photo').map((r) => r.targetId) } }, include: { user: true } }),
+  ]);
+  const seen = new Set<string>();
+  const queue = reports.filter((r) => !seen.has(r.targetId) && seen.add(r.targetId)).map((r) => ({ r, n: reports.filter((x) => x.targetId === r.targetId).length, chat: reportedChats.find((m) => m.id === r.targetId), photo: reportedPhotos.find((p) => p.id === r.targetId) }));
   const [claims, sponsors] = await Promise.all([
     prisma.claimRequest.findMany({ where: { status: 'PENDING' }, include: { player: { include: { school: true } }, user: true }, orderBy: { createdAt: 'asc' } }),
     prisma.sponsor.findMany({ orderBy: { createdAt: 'desc' } }),
@@ -36,6 +46,18 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           {pending.map((s) => <tr key={s.id}><td>{s.date.toISOString().slice(0, 10)}</td><td>{s.awayName} {s.awayScore} at {s.homeName} {s.homeScore}{s.notes && <div className="sub">{s.notes}</div>}</td><td className="sub">{s.round}</td><td className="sub">{s.submitter.email} ({s.submitter.role.toLowerCase()})</td>
             <td className="r"><form action={approveSubmission.bind(null, s.id)} style={{ display: 'inline' }}><button className="btn">Approve</button></form> <form action={rejectSubmission.bind(null, s.id)} style={{ display: 'inline' }}><button className="btn ghost">Reject</button></form></td></tr>)}
         </tbody></table> : <p className="sub">Nothing waiting.</p>}
+      </div>
+      <div className="card scroll"><h2>Reports ({queue.length})</h2>
+        {queue.length ? <table><tbody>{queue.map(({ r, n, chat, photo }) => <tr key={r.id}>
+          <td>{chat ? <><b>{chat.user.name || chat.user.email}</b>: “{chat.body}”<div className="sub">chat · <Link href={`/games/${chat.gameId}`}>game</Link></div></> : photo ? <><a href={photo.url} target="_blank" rel="noopener"><img src={photo.url} alt="Reported photo" style={{ width: 120, borderRadius: 8 }} /></a><div className="sub">photo by {photo.user.email} · <Link href={`/games/${photo.gameId}`}>game</Link></div></> : <span className="sub">Already removed</span>}
+            <div className="sub">{n} report{n > 1 ? 's' : ''}{r.reason ? ` · “${r.reason}”` : ''}</div></td>
+          <td className="r"><form action={resolveReport} style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}><input type="hidden" name="reportId" value={r.id} />
+            <button className="btn" name="act" value="remove">Remove</button><button className="btn" name="act" value="ban">Remove + ban 7 days</button><button className="btn ghost" name="act" value="dismiss">Keep</button></form></td>
+        </tr>)}</tbody></table> : <p className="sub">No open reports. Fans can report chat messages and photos from game pages.</p>}
+        <h3>Blocked words</h3>
+        <p className="sub">Chat messages and photo captions with these words are refused (on top of the built-in list of slurs and profanity).</p>
+        <div className="chips">{words.map((w) => <form key={w.word} action={removeBannedWord}><input type="hidden" name="word" value={w.word} /><button className="chip" title="Remove">{w.word} ✕</button></form>)}</div>
+        <form action={addBannedWord} style={{ display: 'flex', gap: 8, maxWidth: 420, marginTop: 8 }}><input name="word" placeholder="Add a word" required /><button className="btn ghost">Add</button></form>
       </div>
       <div className="card scroll"><h2>Profile claims ({claims.length})</h2>
         {claims.length ? <table><tbody>{claims.map((c) => <tr key={c.id}>
@@ -86,7 +108,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <form action={setUserRole} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><input type="hidden" name="userId" value={u.id} />
             <select name="role" defaultValue={u.role} style={{ width: 120 }}><option>FAN</option><option>COACH</option><option>ADMIN</option></select>
             <select name="schoolId" defaultValue={u.schoolId ?? ''} style={{ width: 260 }}><option value="">No school</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ''}{s.sport !== 'football' ? ` · ${s.sport === 'boys-soccer' ? 'Boys soccer' : 'Girls soccer'}` : ''}</option>)}</select>
-            <button className="btn ghost">Save</button></form></td></tr>)}
+            <button className="btn ghost">Save</button></form>
+          <form action={setBan} style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' }}><input type="hidden" name="userId" value={u.id} />
+            {u.bannedUntil && u.bannedUntil > new Date() ? <><span className="tag t-warn">Paused until {u.bannedUntil.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span><button className="btn ghost" name="days" value="0">Lift ban</button></>
+              : <><button className="btn ghost" name="days" value="1">Pause 1 day</button><button className="btn ghost" name="days" value="7">Pause 7 days</button></>}</form></td></tr>)}
       </tbody></table></div>
       <div className="card scroll"><h2>Game streams ({upcoming.filter((g) => g.streamUrl).length}/{upcoming.length} linked)</h2>
         <p className="sub">Paste the NFHS Network event link for each upcoming game (find it on nfhsnetwork.com → the home school&apos;s page). Leave blank to show a &ldquo;Find stream&rdquo; search link instead.</p>

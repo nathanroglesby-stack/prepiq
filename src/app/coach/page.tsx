@@ -7,7 +7,7 @@ import { playerName } from '@/lib/names';
 import { ET } from '@/lib/extras';
 import { isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
-import { addGame, addPlayer, deleteAnnouncement, deleteGame, postAnnouncement, saveBox, saveFinal, setTicket, updatePlayer } from './actions';
+import { addEvent, addGame, addPlayer, deleteAnnouncement, deleteEvent, deleteGame, postAnnouncement, saveBox, saveFinal, saveGameNote, saveTeamInfo, setTicket, updatePlayer } from './actions';
 
 export const metadata = { title: 'Coach tools' };
 export const dynamic = 'force-dynamic';
@@ -42,6 +42,12 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
   ]);
   const sel = games.find((g) => g.id === sp.game) ?? [...games].reverse().find((g) => g.date.getTime() < Date.now() + 6 * 3600_000);
   const box = sel ? await prisma.playerGameStat.findMany({ where: { gameId: sel.id, schoolId: school.id } }) : [];
+  const upcomingGames = games.filter((g) => g.status !== 'FINAL' && g.date.getTime() > Date.now() - 6 * 3600_000);
+  const noteGame = games.find((g) => g.id === sp.game) ?? upcomingGames[0] ?? sel;
+  const [note, events] = await Promise.all([
+    noteGame ? prisma.gameNote.findUnique({ where: { gameId_schoolId: { gameId: noteGame.id, schoolId: school.id } } }) : null,
+    prisma.teamEvent.findMany({ where: { schoolId: school.id, start: { gte: new Date(Date.now() - 86400_000) } }, orderBy: { start: 'asc' } }),
+  ]);
   const val = (pid: string, f: string) => { const l = box.find((b) => b.playerId === pid) as any; return l?.[f] || ''; };
   const fields = soccer ? SC : FB;
   const hidden = <input type="hidden" name="schoolId" value={school.id} />;
@@ -52,6 +58,7 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
       <SportMarker sport={school.sport} />
       <p className="sub" style={{ margin: 0 }}><Link href={`/teams/${school.slug}`}>← Team page</Link></p>
       <h1>Coach tools: {school.name} {sportLabel(school.sport).toLowerCase()}</h1>
+      <p className="sub"><Link href={`/teams/${school.slug}/media`}>📸 Media day kit</Link> · <a href={`/api/teams/${school.slug}/calendar`}>📅 Calendar feed</a></p>
       <p className="sub">Changes show on the site right away. Final scores you enter send an alert to the team&apos;s followers. Games that come from MaxPreps keep your score until MaxPreps posts its own final.</p>
 
       <div className="card scroll"><h2>Final score and box score</h2>
@@ -75,6 +82,42 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
           </form>
         </> : <p className="sub">No games played yet this season.</p>}
       </div>
+
+      {noteGame && <div className="card"><h2>Game notes: {noteGame.homeId === school.id ? 'vs' : 'at'} {(noteGame.homeId === school.id ? noteGame.away : noteGame.home).name}</h2>
+        <div className="chips">{[...upcomingGames.slice(0, 6), ...(sel && !upcomingGames.includes(sel) ? [sel] : [])].map((g) => <Link key={g.id} className="chip" aria-current={noteGame.id === g.id} href={`${base}game=${g.id}`}>{g.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ET })} {(g.homeId === school.id ? g.away : g.home).name}</Link>)}</div>
+        <p className="sub">Shown on the game page. Add highlights after the game, availability before it.</p>
+        <form action={saveGameNote} className="form" style={{ display: 'grid', gap: 8, maxWidth: 640 }}>
+          {hidden}<input type="hidden" name="gameId" value={noteGame.id} />
+          <label>Availability (who&apos;s in or out; please no medical details about players)<textarea name="availability" rows={2} maxLength={600} defaultValue={note?.availability ?? ''} placeholder="Starting QB back this week. Two starters out." /></label>
+          <label>Highlight video (YouTube or Hudl link)<input name="highlightUrl" defaultValue={note?.highlightUrl ?? ''} placeholder="https://www.hudl.com/video/…" /></label>
+          <button className="btn">Save game notes</button>
+        </form></div>}
+
+      <div className="card"><h2>Team calendar</h2>
+        <p className="sub">Practices, meetings and events show on your team page and in the calendar feed families can subscribe to.</p>
+        {!!events.length && <table><tbody>{events.map((e) => <tr key={e.id}><td className="sub" style={{ whiteSpace: 'nowrap' }}>{when(e.start)}</td><td><b>{e.title}</b> <span className="sub">{e.kind}{e.location ? ` · ${e.location}` : ''}</span></td><td className="r"><form action={deleteEvent}>{hidden}<input type="hidden" name="id" value={e.id} /><button className="btn ghost">Delete</button></form></td></tr>)}</tbody></table>}
+        <form action={addEvent} className="form" style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', alignItems: 'end', maxWidth: 'none' }}>
+          {hidden}
+          <label>What<input name="title" required maxLength={120} placeholder="Team practice" /></label>
+          <label>Type<select name="kind"><option>Practice</option><option>Event</option><option>Meeting</option><option>Fundraiser</option></select></label>
+          <label>Date<input type="date" name="date" required /></label>
+          <label>Start<input type="time" name="time" defaultValue="15:30" /></label>
+          <label>End (optional)<input type="time" name="endTime" /></label>
+          <label>Where<input name="location" maxLength={160} /></label>
+          <button className="btn">Add to calendar</button>
+        </form></div>
+
+      <div className="card"><h2>Boosters and stadium</h2>
+        <form action={saveTeamInfo} className="form" style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', maxWidth: 'none' }}>
+          {hidden}
+          <label>Booster club donation link<input name="donateUrl" defaultValue={school.donateUrl ?? ''} placeholder="https://…" /></label>
+          <label>Booster message<textarea name="boosterNote" rows={2} maxLength={600} defaultValue={school.boosterNote ?? ''} placeholder="Help fund new helmets this season." /></label>
+          <label>Stadium name<input name="stadium" defaultValue={school.stadium ?? ''} /></label>
+          <label>Stadium address<input name="stadiumAddress" defaultValue={school.stadiumAddress ?? ''} /></label>
+          <label>Parking notes<textarea name="parkingNote" rows={2} maxLength={400} defaultValue={school.parkingNote ?? ''} placeholder="Free lot on the north side; gates open 6 PM." /></label>
+          <div style={{ alignSelf: 'end' }}><button className="btn">Save</button></div>
+        </form>
+        <p className="sub">Team sponsors (shown as a supporters wall on your team page) are added by the site admin.</p></div>
 
       <div className="card"><h2>Team news</h2>
         <p className="sub">Posts show on your team page and send an alert to everyone who follows the team.</p>

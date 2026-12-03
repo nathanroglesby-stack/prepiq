@@ -7,10 +7,11 @@ import { CommitTag, RatingCell } from '@/components/Rating';
 import { isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
 import { auth } from '@/auth';
-import { requestClaim, staffUpdate, updateProfile } from './actions';
+import { addOffer, removeOffer, requestClaim, staffUpdate, updateProfile } from './actions';
+import { embedUrl } from '@/lib/video';
 
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
-  const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
+  const p = await prisma.player.findUnique({ where: { id: (await params).id }, include: { school: true, ratings: true, offers: { orderBy: { offeredAt: 'asc' } }, stats: { orderBy: { season: 'desc' } }, gameStats: { include: { game: { include: { home: true, away: true } } } } } });
   if (!p) notFound();
   const ind = rating(p, 'INDUSTRY');
   const session = await auth();
@@ -19,7 +20,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const staff = !!staffUser && (staffUser.role === 'ADMIN' || (staffUser.role === 'COACH' && !!staffUser.schoolId && staffUser.schoolId === p.schoolId));
   const hasMeas = p.fortyYard || p.shuttle || p.vertical;
   const pending = session?.user ? await prisma.claimRequest.findFirst({ where: { playerId: p.id, userId: session.user.id, status: 'PENDING' } }) : null;
-  const video = (u: string) => { const m = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{6,})/); return m ? `https://www.youtube.com/embed/${m[1]}` : null; };
+  const video = (u: string) => embedUrl(u);
   const soccer = isSoccer(p.school?.sport ?? p.sport);
   const goals = soccer ? await prisma.gameEvent.findMany({ where: { playerId: p.id }, orderBy: { createdAt: 'asc' } }) : [];
   const goalGames = goals.length ? await prisma.game.findMany({ where: { id: { in: [...new Set(goals.map((e) => e.gameId))] } }, include: { home: true, away: true } }) : [];
@@ -33,6 +34,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
         <p>{[height(p.heightIn), p.weightLb ? `${p.weightLb} lb` : '', p.gpa ? `GPA ${p.gpa}` : ''].filter(Boolean).join(' · ')}</p>
         {p.claimed && <p className="sub" style={{ color: '#D9EADF' }}>✓ Profile managed by the {p.claimedById ? 'player or family' : 'school'}</p>}
         {(!soccer || p.commitment || p.ratings.length > 0) && <div><CommitTag commitment={p.commitment} status={p.commitStatus} /></div>}
+        <p><Link className="btn ghost" style={{ background: '#fff' }} href={`/compare?a=${p.id}`}>⚖️ Compare</Link> <Link className="btn ghost" style={{ background: '#fff' }} href={`/players/${p.id}/print`}>🖨 Recruiting one-pager</Link></p>
       </div></section>
       <section className="band"><div className="wrap grid2">
         {soccer && rating(p, 'TOPDRAWER') && <div className="card"><h2>Recruiting</h2><table><tbody>
@@ -46,6 +48,16 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
           <tr><td>247Sports</td><td className="r"><RatingCell r={rating(p, 'SPORTS247')} /></td></tr>
           <tr><td>Industry composite</td><td className="r">{ind ? <><b>{ind.rating.toFixed(2)}</b><div className="sub">FL No. {ind.stateRank} · Natl No. {ind.natRank}</div></> : <span className="sub">Not rated</span>}</td></tr>
         </tbody></table></div>}
+        {(!!p.offers.length || staff) && <div className="card"><h2>Offers ({p.offers.length})</h2>
+          {p.offers.length ? <table><tbody>{p.offers.map((o) => <tr key={o.id}><td className="sub" style={{ whiteSpace: 'nowrap' }}>{o.offeredAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })}</td><td><b>{o.college}</b>{p.commitment && o.college.toLowerCase() === p.commitment.toLowerCase() ? <span className="tag t-yes" style={{ marginLeft: 6 }}>{p.commitStatus === 'Signed' ? 'Signed' : 'Committed'}</span> : null}</td>
+            {staff && <td className="r"><form action={removeOffer}><input type="hidden" name="playerId" value={p.id} /><input type="hidden" name="offerId" value={o.id} /><button className="btn ghost">Remove</button></form></td>}</tr>)}</tbody></table> : <p className="sub">No offers recorded.</p>}
+          {staff && !p.id.startsWith('t_') && <form action={addOffer} className="form" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', maxWidth: 'none', marginTop: 8 }}>
+            <input type="hidden" name="playerId" value={p.id} />
+            <label style={{ flex: 2, minWidth: 160 }}>College<input name="college" required maxLength={80} placeholder="e.g. USF" /></label>
+            <label style={{ flex: 1, minWidth: 140 }}>Date offered<input type="date" name="date" /></label>
+            <button className="btn">Add offer</button></form>}
+          <p className="sub">Entered by the player&apos;s coach.</p>
+        </div>}
         {(hasMeas || p.heightIn || p.weightLb) && <div className="card"><h2>Measurables {p.measurablesVerified ? <span className="sub" style={{ color: '#1B7F3B' }}>✓ verified by coach</span> : hasMeas ? <span className="sub">self-reported</span> : null}</h2>
           <div className="kpis">{([['Height', height(p.heightIn)], ['Weight', p.weightLb ? `${p.weightLb} lb` : ''], ['40-yard', p.fortyYard ? `${p.fortyYard.toFixed(2)}s` : ''], ['Shuttle', p.shuttle ? `${p.shuttle.toFixed(2)}s` : ''], ['Vertical', p.vertical ? `${p.vertical}″` : '']] as [string, string][]).filter(([, v]) => v).map(([k, v]) => <div key={k}><div className="sub">{k}</div><div className="num" style={{ fontSize: 26 }}>{v}</div></div>)}</div>
         </div>}

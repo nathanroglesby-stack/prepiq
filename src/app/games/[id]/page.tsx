@@ -16,6 +16,10 @@ import { SoccerBox } from '@/components/SoccerBox';
 import { SponsorSpot } from '@/components/Sponsor';
 import { GameChat } from '@/components/GameChat';
 import { uploadPhoto } from './photo-actions';
+import { checkIn, reportItem } from './fan-actions';
+import { kickoffWeather } from '@/lib/weather';
+import { embedUrl } from '@/lib/video';
+import { pairSlug } from '@/lib/rivalry';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +44,17 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
   const admin = session?.user?.role === 'ADMIN';
   const photos = await prisma.photo.findMany({ where: { gameId: g.id, OR: [{ approved: true }, ...(session?.user ? [{ userId: session.user.id }] : [])] }, orderBy: { createdAt: 'asc' } });
   const uploads = !!process.env.BLOB_READ_WRITE_TOKEN;
+  const [notes, checkins, mine, weather] = await Promise.all([
+    prisma.gameNote.findMany({ where: { gameId: g.id } }),
+    prisma.checkIn.count({ where: { gameId: g.id } }),
+    session?.user ? prisma.checkIn.findUnique({ where: { userId_gameId: { userId: session.user.id, gameId: g.id } } }) : null,
+    g.status === 'FINAL' ? null : kickoffWeather(g.home.state === 'FL' ? g.home.city : null, g.date),
+  ]);
+  const noteFor = (id: string) => notes.find((n) => n.schoolId === id);
+  const videos = [g.away, g.home].map((t) => ({ t, url: noteFor(t.id)?.highlightUrl })).filter((v) => v.url);
+  const avail = [g.away, g.home].map((t) => ({ t, text: noteFor(t.id)?.availability })).filter((v) => v.text);
+  const dt = Date.now() - g.date.getTime();
+  const checkOpen = dt > -3 * 3600_000 && dt < 5 * 3600_000;
   const coachOf = session?.user?.role === 'COACH' && (session.user.schoolId === g.homeId || session.user.schoolId === g.awayId);
   const short = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: ET });
   const form = (id: string, list: typeof preview.home) => list.map((x) => {
@@ -69,6 +84,8 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
         {scorer && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><Link className="btn" href={`/games/${g.id}/live`}>📋 Keep score from the sideline</Link></p>}
         {coachOf && <p style={{ textAlign: 'center' }}><Link className="btn ghost" style={{ background: '#fff' }} href={`/coach?game=${g.id}`}>✏️ Enter final score and box score</Link></p>}
         {g.ticketUrl && g.status !== 'FINAL' && <p style={{ textAlign: 'center' }}><a className="btn" href={g.ticketUrl} target="_blank" rel="noopener">🎟 Buy tickets</a></p>}
+        {(checkOpen || checkins > 0) && <p style={{ textAlign: 'center' }}>{checkOpen && (mine ? <span className="btn ghost" style={{ background: '#fff' }}>📍 You&apos;re checked in</span> : <form action={checkIn} style={{ display: 'inline' }}><input type="hidden" name="gameId" value={g.id} /><button className="btn ghost" style={{ background: '#fff' }}>📍 I&apos;m at this game</button></form>)} {checkins > 0 && <span style={{ color: '#D9EADF' }}>{checkins} fan{checkins === 1 ? '' : 's'} checked in</span>}</p>}
+        {weather && <p style={{ textAlign: 'center', margin: '0 auto' }}>{weather.icon} Kickoff forecast in {g.home.city}: <b>{weather.tempF}°F</b>, {weather.sky.toLowerCase()}{weather.rainPct != null ? `, ${weather.rainPct}% chance of rain` : ''}, wind {weather.windMph} mph</p>}
         <p style={{ textAlign: 'center' }}><ShareButton title={`${g.away.name} at ${g.home.name}`} path={`/games/${g.id}`} imagePath={`/games/${g.id}/opengraph-image`} /></p>
         {live && <LiveRefresh />}
         <SportMarker sport={g.sport} />
@@ -85,14 +102,18 @@ export default async function GamePage({ params }: { params: Promise<{ id: strin
               <table><tbody>{form(t.id, list).map((r) => <tr key={r.id}><td className="sub" style={{ width: 70 }}>{r.date}</td><td><b style={{ color: r.res === 'W' ? '#1B7F3B' : r.res === 'L' ? '#C8102E' : undefined }}>{r.res}</b> {r.score}</td><td><Link href={`/games/${r.id}`}>{r.at} {r.opp}</Link></td></tr>)}</tbody></table>
               {!list.length && <p className="sub">No earlier results this season.</p>}
             </div>))}</div>
-          <h3>Head to head</h3>
+          {!!avail.length && <><h3>Availability</h3>{avail.map((a) => <p key={a.t.id} style={{ whiteSpace: 'pre-line' }}><b>{a.t.name}:</b> {a.text}</p>)}<p className="sub">Posted by each team&apos;s coach.</p></>}
+          <h3>Head to head <Link className="sub" href={`/rivalries/${pairSlug(g.home.slug, g.away.slug)}`}>full series →</Link></h3>
           {preview.h2h.length ? <table><tbody>{preview.h2h.map((x) => <tr key={x.id}><td className="sub" style={{ width: 70 }}>{short(x.date)}</td><td><Link href={`/games/${x.id}`}>{x.away.name} {x.awayScore}, {x.home.name} {x.homeScore}</Link></td><td className="sub">{x.round}</td></tr>)}</tbody></table> : <p className="sub">These teams haven&apos;t met in the games PrepIQ has on file.</p>}
         </div>
       </div></section>
+      {!!videos.length && <section className="band"><div className="wrap grid2">{videos.map((v) => <div className="card" key={v.t.id}><h2>▶ {v.t.name} highlights</h2>
+        {embedUrl(v.url) ? <div style={{ position: 'relative', paddingTop: '56.25%' }}><iframe src={embedUrl(v.url)!} title={`${v.t.name} highlights`} allowFullScreen loading="lazy" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, borderRadius: 12 }} /></div>
+          : <p><a href={v.url!} target="_blank" rel="noopener nofollow">Watch highlights</a></p>}</div>)}</div></section>}
       <section className="band"><div className="wrap grid2">
         <GameChat gameId={g.id} signedIn={!!session?.user} admin={admin} />
         <div className="card"><h2>📸 Photos ({photos.filter((p) => p.approved).length})</h2>
-          {!!photos.length && <div className="photos">{photos.map((p) => <figure key={p.id} style={{ margin: 0 }}><a href={p.url} target="_blank" rel="noopener"><img src={p.url} alt={p.caption ?? 'Game photo'} loading="lazy" /></a><figcaption className="sub">{p.caption}{!p.approved && ' · waiting for approval'}</figcaption></figure>)}</div>}
+          {!!photos.length && <div className="photos">{photos.map((p) => <figure key={p.id} style={{ margin: 0 }}><a href={p.url} target="_blank" rel="noopener"><img src={p.url} alt={p.caption ?? 'Game photo'} loading="lazy" /></a><figcaption className="sub">{p.caption}{!p.approved && ' · waiting for approval'}{p.approved && session?.user && !admin && <form action={reportItem} style={{ display: 'inline' }}><input type="hidden" name="gameId" value={g.id} /><input type="hidden" name="kind" value="photo" /><input type="hidden" name="targetId" value={p.id} /> · <button className="sub" style={{ border: 0, background: 'none', cursor: 'pointer', padding: 0 }}>report</button></form>}</figcaption></figure>)}</div>}
           {!photos.length && <p className="sub">No photos yet.</p>}
           {uploads ? (session?.user ? <form action={uploadPhoto} className="form" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
               <input type="hidden" name="gameId" value={g.id} />

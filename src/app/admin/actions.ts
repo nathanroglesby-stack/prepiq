@@ -108,3 +108,48 @@ export async function deleteSponsor(id: string) {
   await prisma.sponsor.delete({ where: { id } });
   revalidatePath('/admin');
 }
+
+/* Moderation: reports from fans, word filter, temporary bans. */
+export async function resolveReport(form: FormData) {
+  await requireRole('ADMIN');
+  const r = await prisma.report.findUnique({ where: { id: String(form.get('reportId')) } });
+  if (!r) return;
+  const act = String(form.get('act'));
+  let author: string | null = null;
+  if (r.kind === 'chat') {
+    const m = await prisma.chatMessage.findUnique({ where: { id: r.targetId } });
+    author = m?.userId ?? null;
+    if (m && (act === 'remove' || act === 'ban')) await prisma.chatMessage.update({ where: { id: m.id }, data: { hidden: true } });
+  } else {
+    const p = await prisma.photo.findUnique({ where: { id: r.targetId } });
+    author = p?.userId ?? null;
+    if (p && (act === 'remove' || act === 'ban')) {
+      await prisma.photo.delete({ where: { id: p.id } });
+      if (process.env.BLOB_READ_WRITE_TOKEN) { const { del } = await import('@vercel/blob'); await del(p.url).catch(() => {}); }
+    }
+  }
+  if (act === 'ban' && author) await prisma.user.update({ where: { id: author }, data: { bannedUntil: new Date(Date.now() + 7 * 86400_000) } });
+  // Close every open report about the same item.
+  await prisma.report.updateMany({ where: { targetId: r.targetId, status: 'OPEN' }, data: { status: 'DONE' } });
+  revalidatePath('/admin');
+}
+
+export async function addBannedWord(form: FormData) {
+  await requireRole('ADMIN');
+  const word = String(form.get('word') ?? '').trim().toLowerCase().slice(0, 40);
+  if (word.length >= 2) await prisma.bannedWord.upsert({ where: { word }, update: {}, create: { word } });
+  revalidatePath('/admin');
+}
+
+export async function removeBannedWord(form: FormData) {
+  await requireRole('ADMIN');
+  await prisma.bannedWord.deleteMany({ where: { word: String(form.get('word')) } });
+  revalidatePath('/admin');
+}
+
+export async function setBan(form: FormData) {
+  await requireRole('ADMIN');
+  const days = Number(form.get('days'));
+  await prisma.user.update({ where: { id: String(form.get('userId')) }, data: { bannedUntil: days > 0 ? new Date(Date.now() + days * 86400_000) : null } });
+  revalidatePath('/admin');
+}

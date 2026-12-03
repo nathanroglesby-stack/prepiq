@@ -7,6 +7,7 @@ import { record } from '@/lib/names';
 import { Watch } from '@/components/Watch';
 import { FollowButton } from '@/components/FollowButton';
 import { sportLabel } from '@/lib/sport';
+import { OfflineSave } from '@/components/SiteSettings';
 
 export const metadata = { title: 'My teams' };
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,7 @@ export default async function Following() {
   return (
     <section className="band"><div className="wrap">
       <div><p className="sub">Teams you follow · you get an alert when they have a new game or a final score</p><h1>My teams</h1></div>
+      {!!follows.length && <OfflineSave urls={['/following', ...follows.map((f) => `/teams/${f.school.slug}`), ...games.filter((g) => g.status !== 'FINAL' && g.date >= upcomingSince()).slice(0, 20).map((g) => `/games/${g.id}`)]} />}
       {!follows.length && <div className="card"><p>You&apos;re not following any teams yet. Open any team from <Link href="/teams">the rankings</Link> and tap <b>☆ Follow</b>.</p></div>}
       <div className="grid2">{follows.map(({ school: t }) => {
         const mine = games.filter((g) => g.homeId === t.id || g.awayId === t.id);
