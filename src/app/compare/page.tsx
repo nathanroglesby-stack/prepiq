@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { SEASON, rating } from '@/lib/queries';
 import { height, playerName, stars } from '@/lib/names';
-import { isSoccer } from '@/lib/sport';
+import { isBasketball, isSoccer } from '@/lib/sport';
 
 export const metadata = { title: 'Compare players' };
 export const dynamic = 'force-dynamic';
@@ -30,7 +30,7 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
       {q && !results.length && <p className="sub">No players found.</p>}
     </div>);
   type P = NonNullable<typeof a>;
-  const soccer = isSoccer((a ?? b)?.sport);
+  const soccer = isSoccer((a ?? b)?.sport); const hoops = isBasketball((a ?? b)?.sport);
   const st = (p: P | null) => p?.stats[0];
   const rows: [string, (p: P) => string | number | null | undefined, ((p: P) => number | null)?][] = [
     ['School', (p) => p.school?.name ?? p.schoolName], ['Position', (p) => p.position], ['Class of', (p) => p.classYear],
@@ -39,11 +39,13 @@ export default async function Compare({ searchParams }: { searchParams: Promise<
     ['Shuttle', (p) => (p.shuttle ? `${p.shuttle.toFixed(2)}s` : ''), (p) => (p.shuttle ? -p.shuttle : null)],
     ['Vertical', (p) => (p.vertical ? `${p.vertical}″` : ''), (p) => p.vertical],
     ['Measurables', (p) => (p.fortyYard || p.shuttle || p.vertical ? (p.measurablesVerified ? '✓ verified' : 'self-reported') : '')],
-    soccer ? ['TopDrawerSoccer', (p) => stars(rating(p, 'TOPDRAWER')?.stars), (p) => rating(p, 'TOPDRAWER')?.stars ?? null]
+    hoops ? ['Games played', (p) => st(p)?.games || '', (p) => st(p)?.games ?? null] : soccer ? ['TopDrawerSoccer', (p) => stars(rating(p, 'TOPDRAWER')?.stars), (p) => rating(p, 'TOPDRAWER')?.stars ?? null]
       : ['Industry rating', (p) => rating(p, 'INDUSTRY')?.rating.toFixed(2), (p) => rating(p, 'INDUSTRY')?.rating ?? null],
     ['Offers', (p) => p.offers.length || '', (p) => p.offers.length],
     ['Commitment', (p) => (p.commitment ? `${p.commitment}${p.commitStatus === 'Signed' ? ' (signed)' : ''}` : 'Uncommitted')],
-    ...(soccer
+    ...(hoops
+      ? ([['Points', 'points'], ['Rebounds', 'rebounds'], ['Assists', 'assists'], ['3-pointers', 'threes'], ['Steals', 'steals'], ['Blocks', 'blocks']] as const)
+      : soccer
       ? ([['Goals', 'goals'], ['Assists', 'assists'], ['Points', 'points'], ['Saves', 'saves']] as const)
       : ([['Pass yds', 'passYds'], ['Pass TD', 'passTd'], ['Rush yds', 'rushYds'], ['Rush TD', 'rushTd'], ['Rec yds', 'recYds'], ['Rec TD', 'recTd'], ['Tackles', 'tackles'], ['Sacks', 'sacks'], ['INT', 'ints']] as const)
     ).map(([label, f]) => [`${SEASON} ${label}`, (p: P) => (st(p) as any)?.[f] || '', (p: P) => (st(p) as any)?.[f] ?? null] as [string, (p: P) => string | number, (p: P) => number | null]),
