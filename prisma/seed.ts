@@ -76,6 +76,7 @@ async function main() {
   await seedRosters(idBySlug);
   await seedBoxScores(idBySlug);
   await seedSoccer();
+  await seedBasketball();
   if (coachStats.length) {
     const games = new Set((await prisma.game.findMany({ where: { id: { in: [...new Set(coachStats.map((x) => x.gameId))] } }, select: { id: true } })).map((x) => x.id));
     const keep = coachStats.filter((x) => games.has(x.gameId)).map(({ id, ...rest }) => rest);
@@ -395,6 +396,151 @@ async function seedSoccer() {
   const named = await prisma.game.findMany({ where: { id: { in: changed.map((r) => r.id) } }, include: { home: true, away: true } });
   for (const g of named) sent += await notifyFollowers(prisma, [g.homeId, g.awayId], g.status === 'FINAL' ? finalAlert(g) : scheduledAlert(g));
   console.log(`soccer notifications sent to ${sent} followers`);
+}
+
+/* Boys and girls basketball (data/basketball/part-*.json, from MaxPreps team schedules, rosters and season stats).
+   Items: {kind:'team'|'opp'|'roster'|'game', sp:'boys-basketball'|'girls-basketball', u: MaxPreps team path, ...}.
+   Roster rows: [firstInitial, last, grade, jersey, positions, heightIn, weight, stats|0] with
+   stats = [gp, points, rebounds, assists, steals, blocks, threes]. Only first initials are stored (privacy).
+   PrepIQ rank = point margin (capped at 20) adjusted for schedule. Playoff rounds: data/basketball-rounds.json
+   ([gameId, round] or [sport, 'YYYY-MM-DD', homeName, awayName, round]). */
+async function seedBasketball() {
+  const items = readParts('basketball');
+  if (!items.length) return;
+  const SEASON = 2026; const SPORTS = ['boys-basketball', 'girls-basketball'];
+  const segs = (u: string) => u.split('/').filter(Boolean);
+  const base = (u: string) => { const x = segs(u); return x[0] === 'fl' ? x[2] : `${x[2]}-${x[0]}`; };
+  const count = new Map<string, Set<string>>();
+  for (const it of items) if (it.kind === 'team' || it.kind === 'opp') { const k = `${it.sp}|${base(it.u)}`; count.set(k, (count.get(k) ?? new Set()).add(it.u)); }
+  const slugOf = (sp: string, u: string) => { const b = base(u); return (count.get(`${sp}|${b}`)?.size ?? 1) > 1 ? `${b}-${segs(u)[1]}-${sp}` : `${b}-${sp}`; };
+  const countyByCity = new Map<string, string>();
+  for (const r of await prisma.school.findMany({ where: { sport: 'football', county: { not: null } }, select: { city: true, county: true } })) countyByCity.set(r.city.toLowerCase(), r.county!);
+  const district = (lg: string | null) => { if (!lg) return null; const m = lg.match(/(\d)A\b.*?\bD(?:istrict)?\s*D?(\d+)/i); return m ? `${m[1]}A District ${m[2]}` : lg; };
+  const assoc = (a: string | null): Association => (/High School Athletic/i.test(a ?? '') ? 'FHSAA' : /Sunshine State/i.test(a ?? '') ? 'SSAA' : 'INDEPENDENT');
+  const idOf = new Map<string, string>();
+  const teams = items.filter((x) => x.kind === 'team');
+  for (const t of teams) {
+    const slug = slugOf(t.sp, t.u);
+    const data = { sport: t.sp, name: t.n ?? slug, city: t.c || '', county: countyByCity.get((t.c || '').toLowerCase()) ?? null, mascot: t.m ?? null,
+      colorHex: t.col ? `#${t.col}` : null, association: assoc(t.assoc), classification: t.cls ?? null, district: district(t.lg) };
+    const row = await prisma.school.upsert({ where: { slug }, update: data, create: { slug, ...data } });
+    idOf.set(`${t.sp}|${t.u}`, row.id);
+  }
+  const opps = items.filter((x) => x.kind === 'opp' && !idOf.has(`${x.sp}|${x.u}`));
+  if (opps.length) {
+    await prisma.school.createMany({ data: opps.map((o) => ({ slug: slugOf(o.sp, o.u), sport: o.sp, name: o.n || 'Opponent', city: o.c || '', state: o.st || 'FL', association: 'INDEPENDENT' as Association })), skipDuplicates: true });
+    const rows = await prisma.school.findMany({ where: { slug: { in: opps.map((o) => slugOf(o.sp, o.u)) } }, select: { id: true, slug: true } });
+    const bySlug = new Map(rows.map((r) => [r.slug, r.id]));
+    for (const o of opps) { const id = bySlug.get(slugOf(o.sp, o.u)); if (id) idOf.set(`${o.sp}|${o.u}`, id); }
+  }
+  type Row = { id: string; sport: string; season: number; date: Date; homeId: string; awayId: string; homeScore: number | null; awayScore: number | null;
+    status: GameStatus; round: string; overtime: boolean; streamUrl: string | null; source: string; quarter?: number | null; liveUpdatedAt?: Date | null };
+  const rows: Row[] = []; const ids = new Set<string>(); const dayKey = new Set<string>();
+  for (const g of items.filter((x) => x.kind === 'game')) {
+    const homeId = idOf.get(`${g.sp}|${g.h}`), awayId = idOf.get(`${g.sp}|${g.a}`);
+    if (!homeId || !awayId || homeId === awayId || ids.has(g.id)) continue;
+    const date = etDate(g.d);
+    const k = `${etDay(date)}|${[homeId, awayId].sort().join('|')}`;
+    if (dayKey.has(k)) continue;
+    ids.add(g.id); dayKey.add(k);
+    const fin = g.hs != null && g.as != null;
+    rows.push({ id: g.id, sport: g.sp, season: SEASON, date, homeId, awayId, homeScore: fin ? g.hs : null, awayScore: fin ? g.as : null,
+      status: fin ? 'FINAL' : 'SCHEDULED', round: 'Regular season', overtime: false, streamUrl: null, source: 'seed-basketball' });
+  }
+  const roundsFile = join(__dirname, '../data/basketball-rounds.json');
+  if (existsSync(roundsFile)) {
+    const rounds = JSON.parse(readFileSync(roundsFile, 'utf8')) as string[][];
+    const names = new Map((await prisma.school.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => [r.homeId, r.awayId]))] } }, select: { id: true, name: true } })).map((x) => [x.id, x.name.toLowerCase()]));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const x of rounds) {
+      if (x.length === 2) { const r = byId.get(x[0]); if (r) r.round = x[1]; continue; }
+      const [sp, day, home, away, round] = x;
+      const hit = rows.filter((r) => r.sport === sp && etDay(r.date) === day && [home, away].every((n) => [names.get(r.homeId), names.get(r.awayId)].some((m) => m && (m.includes(n.toLowerCase()) || n.toLowerCase().includes(m)))));
+      if (hit.length === 1) hit[0].round = round;
+    }
+  }
+  const before = new Map((await prisma.game.findMany({ where: { source: 'seed-basketball' }, select: { id: true, status: true, streamUrl: true, ticketUrl: true, homeScore: true, awayScore: true, quarter: true, overtime: true, liveUpdatedAt: true } })).map((x) => [x.id, x]));
+  for (const r of rows) {
+    const b = before.get(r.id);
+    if (b?.streamUrl) r.streamUrl = b.streamUrl;
+    if (b?.ticketUrl) (r as any).ticketUrl = b.ticketUrl;
+    if (b?.liveUpdatedAt) {
+      r.liveUpdatedAt = b.liveUpdatedAt;
+      if (r.status !== 'FINAL') Object.assign(r, { status: b.status, homeScore: b.homeScore, awayScore: b.awayScore, quarter: b.quarter, overtime: b.overtime });
+    }
+  }
+  await prisma.game.deleteMany({ where: { source: 'seed-basketball' } });
+  for (let i = 0; i < rows.length; i += 1000) await prisma.game.createMany({ data: rows.slice(i, i + 1000) });
+  console.log(`basketball: ${teams.length} teams, ${opps.length} out-of-state opponents, ${rows.length} games`);
+
+  // Records and PrepIQ rating.
+  const finals = rows.filter((r) => r.status === 'FINAL' && r.homeScore != null);
+  const rec = new Map<string, { w: number; l: number; t: number; games: [string, number][] }>();
+  const R = (id: string) => rec.get(id) ?? (rec.set(id, { w: 0, l: 0, t: 0, games: [] }), rec.get(id)!);
+  for (const g of finals) {
+    const m = Math.max(-20, Math.min(20, g.homeScore! - g.awayScore!));
+    const h = R(g.homeId), a = R(g.awayId);
+    h.games.push([g.awayId, m]); a.games.push([g.homeId, -m]);
+    if (m > 0) { h.w++; a.l++; } else if (m < 0) { a.w++; h.l++; } else { h.t++; a.t++; }
+  }
+  let rating = new Map<string, number>([...rec.keys()].map((k) => [k, 0]));
+  for (let it = 0; it < 40; it++) {
+    const next = new Map<string, number>();
+    for (const [id, r] of rec) next.set(id, r.games.reduce((s, [opp, m]) => s + m + (rating.get(opp) ?? 0), 0) / r.games.length);
+    const mean = [...next.values()].reduce((a, b) => a + b, 0) / Math.max(1, next.size);
+    rating = new Map([...next].map(([k, v]) => [k, v - mean]));
+  }
+  const teamById = new Map(teams.map((t) => [idOf.get(`${t.sp}|${t.u}`)!, t]));
+  const place = (x: any) => { const n = parseInt(String(x ?? '')); return n > 0 && n < 50 ? `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}` : null; };
+  for (const sp of SPORTS) {
+    const ranked = [...teamById.entries()].filter(([id, t]) => t.sp === sp && (rec.get(id)?.games.length ?? 0) >= 2)
+      .sort((a, b) => (rating.get(b[0]) ?? 0) - (rating.get(a[0]) ?? 0));
+    const rankOf = new Map(ranked.map(([id], i) => [id, i + 1]));
+    for (const [id, t] of teamById) {
+      if (t.sp !== sp) continue;
+      const r = rec.get(id);
+      const v = { wins: r?.w ?? 0, losses: r?.l ?? 0, ties: r?.t ?? 0, districtRecord: t.drec && t.drec !== '0-0' ? t.drec : null, districtFinish: place(t.dfin),
+        stateRank: rankOf.get(id) ?? null, rating: rating.has(id) ? Math.round(rating.get(id)! * 100) / 100 : null, topPasser: null as string | null, topRusher: null as string | null, source: 'maxpreps-basketball' };
+      await prisma.teamSeason.upsert({ where: { schoolId_season: { schoolId: id, season: SEASON } }, update: v, create: { schoolId: id, season: SEASON, ...v } });
+    }
+  }
+
+  // Rosters + season stats.
+  const players: any[] = []; const stats: any[] = []; const pids = new Set<string>(); const top = new Map<string, [string, number]>(); const boards = new Map<string, [string, number]>();
+  for (const r of items.filter((x) => x.kind === 'roster')) {
+    const schoolId = idOf.get(`${r.sp}|${r.u}`); if (!schoolId) continue;
+    for (const [init, last, grade, jersey, pos, heightIn, weight, st] of r.p) {
+      if (!last) continue;
+      const id = 'b_' + sha(`${r.sp}|${r.u}|${last}|${init}|${jersey}`).slice(0, 22);
+      if (pids.has(id)) continue; pids.add(id);
+      players.push({ id, sport: r.sp, firstName: String(init || '?'), lastName: String(last), schoolId, schoolName: null, position: pos || null,
+        classYear: grade && grade >= 6 && grade <= 12 ? 2039 - Number(grade) : null, jersey: jersey || null, heightIn: heightIn || null, weightLb: weight && weight >= 80 && weight <= 400 ? Number(weight) : null });
+      if (Array.isArray(st)) {
+        const [games, points, rebounds, assists, steals, blocks, threes] = st.map((x: any) => Math.round(Number(x) || 0));
+        if (!games || points > games * 70) continue; // skip mis-keyed lines
+        stats.push({ playerId: id, season: SEASON, games, points, rebounds, assists, steals, blocks, threes });
+        const cls = grade ? ({ 9: 'Fr', 10: 'So', 11: 'Jr', 12: 'Sr' } as Record<number, string>)[grade] ?? '' : '';
+        const ppg = points / games, rpg = rebounds / games;
+        if (ppg > (top.get(schoolId)?.[1] ?? 0)) top.set(schoolId, [`${init}. ${last}|${cls}|${ppg.toFixed(1)}`, ppg]);
+        if (rpg > (boards.get(schoolId)?.[1] ?? 0)) boards.set(schoolId, [`${init}. ${last}|${cls}|${rpg.toFixed(1)}`, rpg]);
+      }
+    }
+  }
+  for (let i = 0; i < players.length; i += 1000) await prisma.player.createMany({ data: players.slice(i, i + 1000), skipDuplicates: true });
+  await prisma.playerSeasonStat.deleteMany({ where: { season: SEASON, playerId: { startsWith: 'b_' } } });
+  for (let i = 0; i < stats.length; i += 1000) await prisma.playerSeasonStat.createMany({ data: stats.slice(i, i + 1000), skipDuplicates: true });
+  for (const [schoolId, [s]] of top) await prisma.teamSeason.update({ where: { schoolId_season: { schoolId, season: SEASON } }, data: { topPasser: s } }).catch(() => {});
+  for (const [schoolId, [s]] of boards) await prisma.teamSeason.update({ where: { schoolId_season: { schoolId, season: SEASON } }, data: { topRusher: s } }).catch(() => {});
+  console.log(`basketball rosters: ${players.length} players, ${stats.length} stat lines`);
+
+  // Alerts: new finals / newly scheduled games since the last seed (skip on the first basketball seed).
+  if (![...before.keys()].some((id) => ids.has(id))) return;
+  const now = Date.now(); let sent = 0;
+  const changed = rows.filter((r) => { const b = before.get(r.id);
+    return (r.status === 'FINAL' && b?.status !== 'FINAL' && !b?.liveUpdatedAt && now - r.date.getTime() < 4 * 86400_000) || (r.status === 'SCHEDULED' && !b && r.date.getTime() > now); });
+  const named = await prisma.game.findMany({ where: { id: { in: changed.map((r) => r.id) } }, include: { home: true, away: true } });
+  for (const g of named) sent += await notifyFollowers(prisma, [g.homeId, g.awayId], g.status === 'FINAL' ? finalAlert(g) : scheduledAlert(g));
+  console.log(`basketball notifications sent to ${sent} followers`);
 }
 
 /* Soccer recruits (data/soccer-recruits.json, from TopDrawerSoccer's public player search and profiles):
