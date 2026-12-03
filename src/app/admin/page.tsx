@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db';
 import { requireRole } from '@/auth';
 import { addBannedWord, removeBannedWord, resolveReport, setBan, addSponsor, approveClaim, approveSubmission, deleteSponsor, rejectClaim, rejectSubmission, setUserRole, setPlayerPrivacy, setStreamUrl, toggleSponsor } from './actions';
 import { playerName } from '@/lib/names';
+import { SPORTS, SPORT_KEYS, type Sport } from '@/lib/sport';
 import { closePoll, createPoll, createPotw } from '../polls/actions';
 import { reviewPhoto } from '../games/[id]/photo-actions';
 import { SEASON, upcomingSince } from '@/lib/queries';
@@ -75,13 +76,13 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <div className="card scroll"><h2>Polls and Player of the Week</h2>
         {!!polls.length && <table><tbody>{polls.map((pl) => <tr key={pl.id}><td><Link href="/polls">{pl.question}</Link><div className="sub">{pl._count.votes} votes · closes {pl.closesAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div></td><td className="r"><form action={closePoll.bind(null, pl.id)}><button className="btn ghost">Close now</button></form></td></tr>)}</tbody></table>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '10px 0' }}>
-          {['football', 'boys-soccer', 'girls-soccer'].map((sp) => <form key={sp} action={createPotw}><input type="hidden" name="sport" value={sp} /><button className="btn ghost">⭐ Start Player of the Week: {sp.replace('-', ' ')}</button></form>)}
+          {SPORT_KEYS.map((sp) => <form key={sp} action={createPotw}><input type="hidden" name="sport" value={sp} /><button className="btn ghost">⭐ Start Player of the Week: {sp.replace('-', ' ')}</button></form>)}
         </div>
         <p className="sub">Player of the Week nominees come from that sport&apos;s top performers this week. Voting runs 5 days.</p>
         <form action={createPoll} className="form" style={{ display: 'grid', gap: 8, maxWidth: 640 }}>
           <label>Question<input name="question" required placeholder="Who wins the 6A state title?" /></label>
           <label>Answers (one per line)<textarea name="options" rows={4} required /></label>
-          <div style={{ display: 'flex', gap: 8 }}><label style={{ flex: 1 }}>Sport<select name="sport" defaultValue=""><option value="">All</option><option value="football">Football</option><option value="boys-soccer">Boys soccer</option><option value="girls-soccer">Girls soccer</option></select></label>
+          <div style={{ display: 'flex', gap: 8 }}><label style={{ flex: 1 }}>Sport<select name="sport" defaultValue=""><option value="">All</option>{SPORT_KEYS.map((k) => <option key={k} value={k}>{SPORTS[k].label}</option>)}</select></label>
             <label style={{ flex: 1 }}>Open for (days)<input type="number" name="days" min={1} max={30} defaultValue={7} /></label></div>
           <button className="btn">Create poll</button>
         </form>
@@ -98,8 +99,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <label>Website<input name="url" required placeholder="https://" /></label>
           <label>Tagline<input name="tagline" placeholder="Proud supporter of Florida high school sports" /></label>
           <label>Logo image link (optional)<input name="imageUrl" placeholder="https://…" /></label>
-          <label>Sport<select name="sport" defaultValue=""><option value="">All sports</option><option value="football">Football</option><option value="boys-soccer">Boys soccer</option><option value="girls-soccer">Girls soccer</option></select></label>
-          <label>Only for one team<select name="schoolId" defaultValue=""><option value="">—</option>{schools.map((x) => <option key={x.id} value={x.id}>{x.name}{x.city ? ` (${x.city})` : ''}{x.sport !== 'football' ? ` · ${x.sport === 'boys-soccer' ? 'Boys soccer' : 'Girls soccer'}` : ''}</option>)}</select></label>
+          <label>Sport<select name="sport" defaultValue=""><option value="">All sports</option>{SPORT_KEYS.map((k) => <option key={k} value={k}>{SPORTS[k].label}</option>)}</select></label>
+          <label>Only for one team<select name="schoolId" defaultValue=""><option value="">—</option>{schools.map((x) => <option key={x.id} value={x.id}>{x.name}{x.city ? ` (${x.city})` : ''}{x.sport !== 'football' ? ` · ${SPORTS[x.sport as Sport]?.label ?? x.sport}` : ''}</option>)}</select></label>
           <button className="btn">Add sponsor</button>
         </form>
       </div>
@@ -107,7 +108,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         {users.map((u) => <tr key={u.id}><td>{u.email}<div className="sub">{u.name}</div></td><td>
           <form action={setUserRole} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><input type="hidden" name="userId" value={u.id} />
             <select name="role" defaultValue={u.role} style={{ width: 120 }}><option>FAN</option><option>COACH</option><option>ADMIN</option></select>
-            <select name="schoolId" defaultValue={u.schoolId ?? ''} style={{ width: 260 }}><option value="">No school</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ''}{s.sport !== 'football' ? ` · ${s.sport === 'boys-soccer' ? 'Boys soccer' : 'Girls soccer'}` : ''}</option>)}</select>
+            <select name="schoolId" defaultValue={u.schoolId ?? ''} style={{ width: 260 }}><option value="">No school</option>{schools.map((s) => <option key={s.id} value={s.id}>{s.name}{s.city ? ` (${s.city})` : ''}{s.sport !== 'football' ? ` · ${SPORTS[s.sport as Sport]?.label ?? s.sport}` : ''}</option>)}</select>
             <button className="btn ghost">Save</button></form>
           <form action={setBan} style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' }}><input type="hidden" name="userId" value={u.id} />
             {u.bannedUntil && u.bannedUntil > new Date() ? <><span className="tag t-warn">Paused until {u.bannedUntil.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span><button className="btn ghost" name="days" value="0">Lift ban</button></>
@@ -116,7 +117,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <div className="card scroll"><h2>Game streams ({upcoming.filter((g) => g.streamUrl).length}/{upcoming.length} linked)</h2>
         <p className="sub">Paste the NFHS Network event link for each upcoming game (find it on nfhsnetwork.com → the home school&apos;s page). Leave blank to show a &ldquo;Find stream&rdquo; search link instead.</p>
         <table><tbody>{upcoming.map((g) => <tr key={g.id}>
-          <td style={{ minWidth: 220 }}><b>{g.away.name} at {g.home.name}</b>{g.sport !== 'football' && <span className="sub"> ⚽ {g.sport === 'boys-soccer' ? 'boys' : 'girls'}</span>} <Link href={`/games/${g.id}/live`} className="sub">(keep score)</Link><div className="sub">{g.round} · {g.date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</div></td>
+          <td style={{ minWidth: 220 }}><b>{g.away.name} at {g.home.name}</b>{g.sport !== 'football' && <span className="sub"> {SPORTS[g.sport as Sport]?.icon} {SPORTS[g.sport as Sport]?.label}</span>} <Link href={`/games/${g.id}/live`} className="sub">(keep score)</Link><div className="sub">{g.round} · {g.date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</div></td>
           <td style={{ width: '60%' }}><form action={setStreamUrl} style={{ display: 'flex', gap: 8 }}><input type="hidden" name="gameId" value={g.id} />
             <input name="streamUrl" type="url" placeholder="https://www.nfhsnetwork.com/events/..." defaultValue={g.streamUrl ?? ''} />
             <button className="btn ghost">Save</button></form></td>
