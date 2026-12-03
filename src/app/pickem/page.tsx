@@ -4,12 +4,12 @@ import { prisma } from '@/lib/db';
 import { SEASON, upcomingSince } from '@/lib/queries';
 import { record } from '@/lib/names';
 import { ET } from '@/lib/extras';
-import { SPORTS, type Sport } from '@/lib/sport';
+import { SPORTS, type Sport, SPORT_KEYS } from '@/lib/sport';
 import { savePick } from './actions';
 
 export const metadata = { title: "Pick'em" };
 export const dynamic = 'force-dynamic';
-const KEYS: Sport[] = ['football', 'boys-soccer', 'girls-soccer'];
+const KEYS: Sport[] = SPORT_KEYS;
 
 export default async function Pickem({ searchParams }: { searchParams: Promise<{ sport?: string }> }) {
   const sp = await searchParams;
