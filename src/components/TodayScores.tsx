@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { periodLabel } from '@/lib/live';
 import { ET, etDayStart } from '@/lib/extras';
-import { SPORTS, type Sport } from '@/lib/sport';
+import { SPORTS, SPORT_KEYS, type Sport } from '@/lib/sport';
 
 /** Every game today across all sports: live first, then finals, then later today. */
 export async function TodayScores() {
@@ -10,7 +10,7 @@ export async function TodayScores() {
   const games = await prisma.game.findMany({ where: { date: { gte: start, lt: new Date(start.getTime() + 86400_000) } }, include: { home: true, away: true }, orderBy: { date: 'asc' } });
   if (!games.length) return null;
   const order = { LIVE: 0, FINAL: 1, SCHEDULED: 2 } as const;
-  const sports = (['football', 'boys-soccer', 'girls-soccer'] as Sport[]).filter((s) => games.some((g) => g.sport === s));
+  const sports = SPORT_KEYS.filter((s) => games.some((g) => g.sport === s));
   const time = (d: Date) => { const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: ET }); return t === '12:00 AM' ? 'TBA' : t; };
   return (
     <section className="band"><div className="wrap">
