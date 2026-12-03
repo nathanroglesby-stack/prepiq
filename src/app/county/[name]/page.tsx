@@ -5,9 +5,9 @@ import { SEASON, upcomingSince } from '@/lib/queries';
 import { record } from '@/lib/names';
 import { periodLabel } from '@/lib/live';
 import { ET } from '@/lib/extras';
-import { SPORTS, type Sport } from '@/lib/sport';
+import { SPORTS, type Sport, SPORT_KEYS } from '@/lib/sport';
 
-const KEYS: Sport[] = ['football', 'boys-soccer', 'girls-soccer'];
+const KEYS: Sport[] = SPORT_KEYS;
 
 export async function generateMetadata({ params }: { params: Promise<{ name: string }> }) {
   return { title: `${decodeURIComponent((await params).name)} County` };
@@ -26,7 +26,7 @@ export default async function County({ params }: { params: Promise<{ name: strin
   const when = (d: Date) => d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: ET }).replace(', 12:00 AM', '');
   return (
     <>
-      <section className="hero band"><div className="wrap"><h1>{county} County</h1><p>{teams.length} teams across football and soccer. <Link href="/county" style={{ color: '#fff' }}>Change county</Link></p></div></section>
+      <section className="hero band"><div className="wrap"><h1>{county} County</h1><p>{teams.length} teams across football, basketball and soccer. <Link href="/county" style={{ color: '#fff' }}>Change county</Link></p></div></section>
       <section className="band"><div className="wrap grid2">
         <div className="card scroll"><h2>Next 7 days ({upcoming.length})</h2><table><tbody>{upcoming.map((g) => (
           <tr key={g.id}><td className="sub" style={{ whiteSpace: 'nowrap' }}>{SPORTS[g.sport as Sport]?.icon} {g.status === 'LIVE' ? <b style={{ color: '#C8102E' }}>LIVE {periodLabel(g.quarter, g.sport)}</b> : when(g.date)}</td>
