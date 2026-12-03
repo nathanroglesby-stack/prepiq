@@ -1,9 +1,12 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/db';
 import { SEASON, rankedTeams, rating, recruits, topScorers, upcomingSince } from '@/lib/queries';
+import { leaders } from '@/lib/extras';
+import { SearchBox } from '@/components/SearchBox';
+import { RecentTeams } from '@/components/RecentTeams';
 import { playerName, record } from '@/lib/names';
 import { periodLabel } from '@/lib/live';
-import { SPORTS, type Sport } from '@/lib/sport';
+import { SPORTS, SPORT_KEYS, type Sport } from '@/lib/sport';
 import LiveRefresh from '@/components/LiveRefresh';
 import { TodayScores } from '@/components/TodayScores';
 import { PollCard } from '@/components/PollCard';
@@ -12,14 +15,17 @@ import { counties } from '@/lib/queries';
 
 export const revalidate = 60;
 const ET = 'America/New_York';
-const SPORT_KEYS: Sport[] = ['football', 'boys-soccer', 'girls-soccer'];
 const BLURB: Record<Sport, string> = {
   football: 'State championships Dec 9–12 · FHSAA, Open Division, FIT, SSAA',
+  'boys-basketball': 'Regular season · districts start early February',
+  'girls-basketball': 'Regular season · districts start early February',
   'boys-soccer': 'Regular season · districts start mid-January',
   'girls-soccer': 'Regular season · districts start mid-January',
 };
 const LINKS: Record<Sport, [string, string][]> = {
   football: [['/football', 'Scores'], ['/teams', 'Rankings'], ['/playoffs', 'Playoffs'], ['/recruits', 'Recruits']],
+  'boys-basketball': [['/basketball/boys', 'Scores'], ['/basketball/boys/teams', 'Rankings'], ['/leaders/boys-basketball', 'Stats'], ['/basketball/boys/playoffs', 'Playoffs']],
+  'girls-basketball': [['/basketball/girls', 'Scores'], ['/basketball/girls/teams', 'Rankings'], ['/leaders/girls-basketball', 'Stats'], ['/basketball/girls/playoffs', 'Playoffs']],
   'boys-soccer': [['/soccer/boys', 'Scores'], ['/soccer/boys/teams', 'Rankings'], ['/soccer/boys/playoffs', 'Playoffs'], ['/soccer/boys/recruits', 'Recruits']],
   'girls-soccer': [['/soccer/girls', 'Scores'], ['/soccer/girls/teams', 'Rankings'], ['/soccer/girls/playoffs', 'Playoffs'], ['/soccer/girls/recruits', 'Recruits']],
 };
@@ -39,28 +45,50 @@ export default async function Home() {
   const potw = polls.find((p) => p.kind === 'POTW' && p.closesAt.getTime() <= Date.now());
   const potwWinner = potw ? [...potw.options].sort((a, b) => b._count.votes - a._count.votes)[0] : null;
   const myVote = openPoll && session?.user ? (await prisma.pollVote.findUnique({ where: { pollId_userId: { pollId: openPoll.id, userId: session.user.id } } }))?.optionId : null;
-  const [live, recent, recs, boysScorers, girlsScorers, teamCounts] = await Promise.all([
+  const follows = session?.user ? await prisma.follow.findMany({ where: { userId: session.user.id }, include: { school: true }, orderBy: { createdAt: 'asc' }, take: 12 }) : [];
+  const myIds = follows.map((f) => f.schoolId);
+  const myGames = myIds.length ? await prisma.game.findMany({ where: { season: SEASON, OR: [{ homeId: { in: myIds } }, { awayId: { in: myIds } }] }, include: { home: true, away: true }, orderBy: { date: 'asc' } }) : [];
+  const [live, recent, recs, boysScorers, girlsScorers, teamCounts, boysHoops, girlsHoops] = await Promise.all([
     prisma.game.findMany({ where: { status: 'LIVE' }, include: { home: true, away: true }, orderBy: { liveUpdatedAt: 'desc' } }),
     prisma.game.findMany({ where: { season: SEASON, status: 'FINAL', date: { lte: new Date() } }, include: { home: true, away: true }, orderBy: { date: 'desc' }, take: 12 }),
     recruits({ take: 5 }),
     topScorers('boys-soccer', 5),
     topScorers('girls-soccer', 5),
     prisma.school.groupBy({ by: ['sport'], where: { state: 'FL', seasons: { some: { season: SEASON } } }, _count: { _all: true } }),
+    leaders('boys-basketball', 'points', { take: 5, perGame: true }),
+    leaders('girls-basketball', 'points', { take: 5, perGame: true }),
   ]);
+  const since = upcomingSince();
+  const fmt = (d: Date) => d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: ET }).replace(', 12:00 AM', '');
   const teamsIn = (s: Sport) => teamCounts.find((c) => c.sport === s)?._count._all ?? 0;
   return (
     <>
       <section className="hero band"><div className="wrap">
         <h1>Florida high school sports</h1>
-        <p>Scores, schedules, rankings, rosters, stats and recruits for {teamsIn('football') + teamsIn('boys-soccer') + teamsIn('girls-soccer')} Florida varsity teams. Pick a sport, or follow your team for live alerts.</p>
-        <div className="chips">{SPORT_KEYS.map((s) => <Link key={s} className="chip" href={SPORTS[s].home} style={{ background: '#ffffff1a', color: '#fff', fontSize: 17 }}>{SPORTS[s].icon} {SPORTS[s].label}</Link>)}<Link className="chip" href="/gameday" style={{ background: 'var(--orange)', borderColor: 'var(--orange)', color: '#fff', fontSize: 17 }}>📺 Game day hub</Link></div>
-        <form action="/county/go" className="form" style={{ display: 'flex', gap: 10, alignItems: 'end', maxWidth: 520, marginTop: 12 }}>
-          <label style={{ flex: 1, color: '#fff' }}>Your county
-            <select name="c" defaultValue=""><option value="" disabled>Pick a county…</option>{countyList.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-          </label>
+        <p style={{ margin: 0 }}>Scores, rankings, rosters and stats for {SPORT_KEYS.reduce((n, s) => n + teamsIn(s), 0).toLocaleString()} Florida varsity teams in football, basketball and soccer.</p>
+        <SearchBox big placeholder="Find your team or a player…" />
+        <div className="chips">{SPORT_KEYS.map((s) => <Link key={s} className="chip" href={SPORTS[s].home} style={{ background: '#ffffff1a', color: '#fff', fontSize: 16 }}>{SPORTS[s].icon} {SPORTS[s].label}</Link>)}<Link className="chip" href="/gameday" style={{ background: 'var(--orange)', borderColor: 'var(--orange)', color: '#fff', fontSize: 16 }}>📺 Today&apos;s games</Link></div>
+        <RecentTeams />
+        <form action="/county/go" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="sub" style={{ color: '#D9EADF' }}>Or see everything in your county:</span>
+          <select name="c" defaultValue="" style={{ width: 'auto', minWidth: 200 }} aria-label="County"><option value="" disabled>Pick a county…</option>{countyList.map((c) => <option key={c} value={c}>{c}</option>)}</select>
           <button className="btn">Go</button>
         </form>
       </div></section>
+      {!!follows.length && <section className="band"><div className="wrap">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}><h2>⭐ My teams</h2><Link href="/following">Manage →</Link></div>
+        <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>{follows.map(({ school: t }) => {
+          const mine = myGames.filter((g) => g.homeId === t.id || g.awayId === t.id);
+          const next = mine.find((g) => g.status === 'LIVE') ?? mine.find((g) => g.status === 'SCHEDULED' && g.date >= since);
+          const last = [...mine].reverse().find((g) => g.status === 'FINAL');
+          const opp = (g: (typeof mine)[number]) => `${g.homeId === t.id ? 'vs' : 'at'} ${(g.homeId === t.id ? g.away : g.home).name}`;
+          const res = (g: (typeof mine)[number]) => { const h = g.homeId === t.id; const us = h ? g.homeScore! : g.awayScore!, them = h ? g.awayScore! : g.homeScore!; return `${us > them ? 'W' : us < them ? 'L' : 'T'} ${us}–${them}`; };
+          return <div className="card" key={t.id} style={{ padding: 14 }}>
+            <Link href={`/teams/${t.slug}`} style={{ textDecoration: 'none' }}><b style={{ fontSize: 18 }}>{SPORTS[t.sport as Sport]?.icon} {t.name}</b></Link>
+            {last && <div><Link href={`/games/${last.id}`}><b>{res(last)}</b></Link> <span className="sub">{opp(last)}</span></div>}
+            {next ? <div><Link href={`/games/${next.id}`}><b style={{ color: next.status === 'LIVE' ? '#C8102E' : undefined }}>{next.status === 'LIVE' ? '● LIVE' : 'Next'}</b></Link> <span className="sub">{opp(next)}{next.status === 'LIVE' ? '' : ` · ${fmt(next.date)}`}</span></div> : <div className="sub">No upcoming games</div>}
+          </div>; })}</div>
+      </div></section>}
       <TodayScores />
       <section className="band"><div className="wrap" style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
         <div className="card"><h2>🎯 Pick&apos;em</h2><p>Pick this week&apos;s winners and climb the statewide leaderboard.</p><p><Link className="btn" href="/pickem">Make your picks →</Link></p>
@@ -103,6 +131,11 @@ export default async function Home() {
 
       <section className="band"><div className="wrap">
         <div style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+          {([['🏀 Boys basketball scoring leaders', boysHoops, '/leaders/boys-basketball'], ['🏀 Girls basketball scoring leaders', girlsHoops, '/leaders/girls-basketball']] as const).map(([title, list, href]) => !!list.length && (
+            <div className="card" key={href}><h2>{title}</h2><table><tbody>{list.map((x, i) => (
+              <tr key={x.id}><td className="num" style={{ width: 28 }}>{i + 1}</td><td><Link href={`/players/${x.playerId}`}><b>{playerName(x.player)}</b></Link><div className="sub">{x.player.school?.name}{x.player.position ? ` · ${x.player.position}` : ''}</div></td><td className="r"><b>{(x.points / x.games).toFixed(1)}</b> PPG<div className="sub">{x.games} games</div></td></tr>
+            ))}</tbody></table><p><Link href={href}>More →</Link></p></div>
+          ))}
           <div className="card"><h2>🏈 Top football recruits</h2><table><tbody>{recs.map((p, i) => { const r = rating(p, 'INDUSTRY'); return (
             <tr key={p.id}><td className="num" style={{ width: 28 }}>{i + 1}</td><td><Link href={`/players/${p.id}`}><b>{playerName(p)}</b></Link><div className="sub">{p.position} · {p.school?.name ?? p.schoolName} · {p.classYear}</div></td><td className="r sub">{p.commitment ?? 'Uncommitted'}{r ? <div>{r.rating.toFixed(2)}</div> : null}</td></tr>); })}</tbody></table>
             <p><Link href="/recruits">All recruits →</Link></p></div>
