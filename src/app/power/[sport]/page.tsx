@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { powerRatings } from '@/lib/power';
-import { SPORTS, type Sport } from '@/lib/sport';
+import { SPORTS, scoreWord, type Sport } from '@/lib/sport';
+import { CAP } from '@/lib/power';
 import { Spark } from '@/components/PowerChart';
 
 export const revalidate = 1800;
@@ -28,7 +29,7 @@ export default async function Power({ params, searchParams }: { params: Promise<
   return (
     <section className="band"><div className="wrap">
       <div><p className="sub">{SPORTS[sport].icon} {SPORTS[sport].label} · computer rankings from every final score</p><h1>PrepIQ power rankings</h1>
-        <p className="note">The rating is how many {sport === 'football' ? 'points' : 'goals'} better than an average Florida team a team is on a neutral field: average margin of victory (capped at {sport === 'football' ? 28 : 4} per game, so running up the score doesn&apos;t help) adjusted for strength of schedule. Teams need 3 games to be ranked. Arrows compare with the week before.</p></div>
+        <p className="note">The rating is how many {scoreWord(sport)} better than an average Florida team a team is on a neutral field: average margin of victory (capped at {CAP(sport)} per game, so running up the score doesn&apos;t help) adjusted for strength of schedule. Teams need 3 games to be ranked. Arrows compare with the week before.</p></div>
       <div className="chips">{(Object.keys(SPORTS) as Sport[]).map((s) => <Link key={s} className="chip" aria-current={s === sport} href={`/power/${s}`}>{SPORTS[s].icon} {SPORTS[s].label}</Link>)}</div>
       {!!classes.length && <div className="chips"><Link className="chip" aria-current={!cls} href={`/power/${sport}`}>All classes</Link>{classes.map((c) => <Link key={c} className="chip" aria-current={cls === c} href={`/power/${sport}?cls=${encodeURIComponent(c)}`}>{c}</Link>)}</div>}
       <div className="card scroll"><table>
