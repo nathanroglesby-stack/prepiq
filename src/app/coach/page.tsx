@@ -5,7 +5,7 @@ import { prisma } from '@/lib/db';
 import { SEASON } from '@/lib/queries';
 import { playerName } from '@/lib/names';
 import { ET } from '@/lib/extras';
-import { isSoccer, sportLabel } from '@/lib/sport';
+import { isBasketball, isSoccer, sportLabel } from '@/lib/sport';
 import { SportMarker } from '@/components/SportNav';
 import { addEvent, addGame, addPlayer, deleteAnnouncement, deleteEvent, deleteGame, postAnnouncement, saveBox, saveFinal, saveGameNote, saveTeamInfo, setTicket, updatePlayer } from './actions';
 
@@ -14,6 +14,7 @@ export const dynamic = 'force-dynamic';
 
 const FB: [string, string][] = [['passComp', 'Cmp'], ['passAtt', 'Att'], ['passYds', 'Pass yds'], ['passTd', 'Pass TD'], ['passInt', 'INT thrown'], ['rushAtt', 'Car'], ['rushYds', 'Rush yds'], ['rushTd', 'Rush TD'], ['rec', 'Rec'], ['recYds', 'Rec yds'], ['recTd', 'Rec TD'], ['tackles', 'Tkl'], ['sacks', 'Sacks'], ['ints', 'INT']];
 const SC: [string, string][] = [['goals', 'Goals'], ['assists', 'Assists'], ['saves', 'Saves']];
+const HB: [string, string][] = [['points', 'Pts'], ['threes', '3PM'], ['rebounds', 'Reb'], ['assists', 'Ast'], ['steals', 'Stl'], ['blocks', 'Blk']];
 const num = { width: 58, padding: '4px 6px' } as const;
 
 export default async function Coach({ searchParams }: { searchParams: Promise<{ team?: string; game?: string }> }) {
@@ -49,7 +50,7 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
     prisma.teamEvent.findMany({ where: { schoolId: school.id, start: { gte: new Date(Date.now() - 86400_000) } }, orderBy: { start: 'asc' } }),
   ]);
   const val = (pid: string, f: string) => { const l = box.find((b) => b.playerId === pid) as any; return l?.[f] || ''; };
-  const fields = soccer ? SC : FB;
+  const fields = soccer ? SC : isBasketball(school.sport) ? HB : FB;
   const hidden = <input type="hidden" name="schoolId" value={school.id} />;
   const when = (d: Date) => d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: ET });
   const base = me?.role === 'ADMIN' ? `/coach?team=${school.slug}&` : '/coach?';
@@ -170,7 +171,7 @@ export default async function Coach({ searchParams }: { searchParams: Promise<{ 
           <label>First name<input name="firstName" required /></label>
           <label>Last name<input name="lastName" required /></label>
           <label>Jersey<input name="jersey" /></label>
-          <label>Position<input name="position" placeholder={soccer ? 'MF, D, F, GK' : 'QB, RB, WR…'} /></label>
+          <label>Position<input name="position" placeholder={soccer ? 'MF, D, F, GK' : isBasketball(school.sport) ? 'G, F, C' : 'QB, RB, WR…'} /></label>
           <label>Class of<input type="number" name="classYear" placeholder="2028" /></label>
           <button className="btn">Add player</button>
         </form>
